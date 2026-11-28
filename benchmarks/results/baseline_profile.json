@@ -1,0 +1,319 @@
+{
+  "generated_at": "2026-11-28T22:51:11.165007+00:00",
+  "repodna_version": "0.7.0",
+  "platform": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "cpu_count": 16
+  },
+  "repositories": [
+    {
+      "name": "RepoDNA",
+      "license": "MIT",
+      "language": "Python/TypeScript",
+      "commit_sha": "ca0edc2837935a3561beef4c5d703db2ba3e7116",
+      "status": "ok",
+      "scale": {
+        "total_files": 198,
+        "total_loc": 43659,
+        "graph_nodes": 198,
+        "graph_edges": 524,
+        "scc_count": 0,
+        "cycle_count": 0,
+        "ast_loc_coverage_pct": 91.2,
+        "indexed_symbols": 1095,
+        "total_references": 14191,
+        "verified_references": 1844,
+        "candidate_references": 964,
+        "unresolved_references": 11383,
+        "json_bytes": 372672
+      },
+      "timings_sec": {
+        "core_scan_wall": 0.6678,
+        "core_scan_cpu": 0.5,
+        "symbol_extract_wall": 0.7268,
+        "symbol_extract_cpu": 0.7031,
+        "reference_resolve_wall": 1.6544,
+        "reference_resolve_cpu": 1.4844,
+        "brain_index_total_wall": 2.3812,
+        "end_to_end_wall": 3.049,
+        "retrieval_init_wall": 0.0059,
+        "json_serialize_wall": 0.0015
+      },
+      "search_latency_ms": {
+        "p50": 6.42,
+        "p95": 7.73
+      },
+      "memory_mb": {
+        "rss_before": 32.3,
+        "rss_after": 68.39,
+        "peak_rss": 68.39
+      },
+      "cprofile_top": []
+    },
+    {
+      "name": "psf/requests",
+      "license": "Apache-2.0",
+      "language": "Python",
+      "commit_sha": "3c7baaa05ab4aa49cc819ce3a819d260de19c157",
+      "status": "ok",
+      "scale": {
+        "total_files": 123,
+        "total_loc": 14660,
+        "graph_nodes": 123,
+        "graph_edges": 115,
+        "scc_count": 1,
+        "cycle_count": 25,
+        "ast_loc_coverage_pct": 61.7,
+        "indexed_symbols": 942,
+        "total_references": 3262,
+        "verified_references": 679,
+        "candidate_references": 638,
+        "unresolved_references": 1945,
+        "json_bytes": 155723
+      },
+      "timings_sec": {
+        "core_scan_wall": 0.3293,
+        "core_scan_cpu": 0.1562,
+        "symbol_extract_wall": 0.3524,
+        "symbol_extract_cpu": 0.3594,
+        "reference_resolve_wall": 0.3304,
+        "reference_resolve_cpu": 0.3281,
+        "brain_index_total_wall": 0.6828,
+        "end_to_end_wall": 1.0121,
+        "retrieval_init_wall": 0.0047,
+        "json_serialize_wall": 0.0008
+      },
+      "search_latency_ms": {
+        "p50": 4.92,
+        "p95": 5.97
+      },
+      "memory_mb": {
+        "rss_before": 65.61,
+        "rss_after": 68.05,
+        "peak_rss": 68.77
+      },
+      "cprofile_top": []
+    },
+    {
+      "name": "pallets/flask",
+      "license": "BSD-3-Clause",
+      "language": "Python",
+      "commit_sha": "49943b5a94413a530761350f04e896f76e8d620e",
+      "status": "ok",
+      "scale": {
+        "total_files": 225,
+        "total_loc": 25359,
+        "graph_nodes": 225,
+        "graph_edges": 185,
+        "scc_count": 2,
+        "cycle_count": 26,
+        "ast_loc_coverage_pct": 52.6,
+        "indexed_symbols": 2280,
+        "total_references": 4552,
+        "verified_references": 448,
+        "candidate_references": 289,
+        "unresolved_references": 3815,
+        "json_bytes": 276349
+      },
+      "timings_sec": {
+        "core_scan_wall": 0.412,
+        "core_scan_cpu": 0.3125,
+        "symbol_extract_wall": 0.4247,
+        "symbol_extract_cpu": 0.4062,
+        "reference_resolve_wall": 0.6822,
+        "reference_resolve_cpu": 0.625,
+        "brain_index_total_wall": 1.1069,
+        "end_to_end_wall": 1.5189,
+        "retrieval_init_wall": 0.0077,
+        "json_serialize_wall": 0.0011
+      },
+      "search_latency_ms": {
+        "p50": 9.44,
+        "p95": 9.49
+      },
+      "memory_mb": {
+        "rss_before": 66.52,
+        "rss_after": 68.32,
+        "peak_rss": 68.83
+      },
+      "cprofile_top": []
+    },
+    {
+      "name": "colinhacks/zod",
+      "license": "MIT",
+      "language": "TypeScript",
+      "commit_sha": "19c40d2072288b4cafec851e9d056a72a88e5973",
+      "status": "ok",
+      "scale": {
+        "total_files": 641,
+        "total_loc": 124857,
+        "graph_nodes": 641,
+        "graph_edges": 678,
+        "scc_count": 2,
+        "cycle_count": 40,
+        "ast_loc_coverage_pct": 67.4,
+        "indexed_symbols": 3696,
+        "total_references": 55287,
+        "verified_references": 2178,
+        "candidate_references": 2322,
+        "unresolved_references": 50787,
+        "json_bytes": 730844
+      },
+      "timings_sec": {
+        "core_scan_wall": 1.5098,
+        "core_scan_cpu": 1.2656,
+        "symbol_extract_wall": 2.8287,
+        "symbol_extract_cpu": 2.6719,
+        "reference_resolve_wall": 38.4595,
+        "reference_resolve_cpu": 36.2344,
+        "brain_index_total_wall": 41.2882,
+        "end_to_end_wall": 42.798,
+        "retrieval_init_wall": 0.0119,
+        "json_serialize_wall": 0.0024
+      },
+      "search_latency_ms": {
+        "p50": 16.76,
+        "p95": 19.93
+      },
+      "memory_mb": {
+        "rss_before": 66.19,
+        "rss_after": 153.01,
+        "peak_rss": 154.41
+      },
+      "cprofile_top": []
+    },
+    {
+      "name": "expressjs/express",
+      "license": "MIT",
+      "language": "JavaScript",
+      "commit_sha": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "status": "ok",
+      "scale": {
+        "total_files": 194,
+        "total_loc": 20640,
+        "graph_nodes": 194,
+        "graph_edges": 58,
+        "scc_count": 0,
+        "cycle_count": 0,
+        "ast_loc_coverage_pct": 78.7,
+        "indexed_symbols": 125,
+        "total_references": 11832,
+        "verified_references": 304,
+        "candidate_references": 53,
+        "unresolved_references": 11475,
+        "json_bytes": 139813
+      },
+      "timings_sec": {
+        "core_scan_wall": 3.0336,
+        "core_scan_cpu": 0.2969,
+        "symbol_extract_wall": 0.3063,
+        "symbol_extract_cpu": 0.3125,
+        "reference_resolve_wall": 0.0173,
+        "reference_resolve_cpu": 0.0156,
+        "brain_index_total_wall": 0.3237,
+        "end_to_end_wall": 3.3572,
+        "retrieval_init_wall": 0.0012,
+        "json_serialize_wall": 0.0005
+      },
+      "search_latency_ms": {
+        "p50": 2.34,
+        "p95": 5.41
+      },
+      "memory_mb": {
+        "rss_before": 117.0,
+        "rss_after": 103.68,
+        "peak_rss": 154.41
+      },
+      "cprofile_top": []
+    },
+    {
+      "name": "go-chi/chi",
+      "license": "MIT",
+      "language": "Go",
+      "commit_sha": "c64ed7d6635f33a8b2feaff7dcfa55677023ac7d",
+      "status": "ok",
+      "scale": {
+        "total_files": 110,
+        "total_loc": 10977,
+        "graph_nodes": 110,
+        "graph_edges": 531,
+        "scc_count": 0,
+        "cycle_count": 0,
+        "ast_loc_coverage_pct": 88.2,
+        "indexed_symbols": 488,
+        "total_references": 0,
+        "verified_references": 0,
+        "candidate_references": 0,
+        "unresolved_references": 0,
+        "json_bytes": 219173
+      },
+      "timings_sec": {
+        "core_scan_wall": 1.2316,
+        "core_scan_cpu": 0.1562,
+        "symbol_extract_wall": 0.108,
+        "symbol_extract_cpu": 0.1094,
+        "reference_resolve_wall": 0.0001,
+        "reference_resolve_cpu": 0.0,
+        "brain_index_total_wall": 0.108,
+        "end_to_end_wall": 1.3397,
+        "retrieval_init_wall": 0.0015,
+        "json_serialize_wall": 0.0007
+      },
+      "search_latency_ms": {
+        "p50": 2.48,
+        "p95": 2.76
+      },
+      "memory_mb": {
+        "rss_before": 93.09,
+        "rss_after": 92.14,
+        "peak_rss": 154.41
+      },
+      "cprofile_top": []
+    },
+    {
+      "name": "BurntSushi/ripgrep",
+      "license": "MIT/Unlicense",
+      "language": "Rust",
+      "commit_sha": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+      "status": "ok",
+      "scale": {
+        "total_files": 221,
+        "total_loc": 59537,
+        "graph_nodes": 221,
+        "graph_edges": 170,
+        "scc_count": 3,
+        "cycle_count": 27,
+        "ast_loc_coverage_pct": 71.4,
+        "indexed_symbols": 743,
+        "total_references": 0,
+        "verified_references": 0,
+        "candidate_references": 0,
+        "unresolved_references": 0,
+        "json_bytes": 305116
+      },
+      "timings_sec": {
+        "core_scan_wall": 2.101,
+        "core_scan_cpu": 0.6875,
+        "symbol_extract_wall": 0.8472,
+        "symbol_extract_cpu": 0.8438,
+        "reference_resolve_wall": 0.0001,
+        "reference_resolve_cpu": 0.0,
+        "brain_index_total_wall": 0.8473,
+        "end_to_end_wall": 2.9483,
+        "retrieval_init_wall": 0.0032,
+        "json_serialize_wall": 0.001
+      },
+      "search_latency_ms": {
+        "p50": 4.36,
+        "p95": 5.85
+      },
+      "memory_mb": {
+        "rss_before": 91.09,
+        "rss_after": 94.35,
+        "peak_rss": 154.41
+      },
+      "cprofile_top": []
+    }
+  ]
+}
