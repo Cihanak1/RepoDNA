@@ -3,22 +3,51 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import time
 import uuid
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from repodna.git_insights.analyzer import analyze_git_history
 from repodna.graph.engine import build_dependency_graph
-from repodna.parsers.base import ParsedFileData, detect_language
+from repodna.parsers.base import ParsedFileData, RawImportStatement
 from repodna.parsers.resolver import (
     ImportResolver,
     parse_go_mod_module,
     parse_tsconfig_aliases,
 )
-from repodna.parsers.treesitter_parser import get_parser_engine_summary, parse_source_file
+from repodna.parsers.treesitter_parser import get_parser_engine_summary
+from repodna.performance.cache import PersistentPerformanceCache, get_performance_cache
+from repodna.performance.identity import (
+    CACHE_SCHEMA_VERSION,
+    compute_file_artifact_key,
+    compute_limits_fingerprint,
+    compute_manifest_snapshot_identity,
+    compute_repo_identity,
+    compute_resolver_config_fingerprint,
+    compute_snapshot_cache_key,
+    get_parser_and_grammar_fingerprint,
+)
+from repodna.performance.incremental import decide_execution_plan
+from repodna.performance.models import (
+    AnalysisMode,
+    CachedFileArtifact,
+    CachedRawImport,
+    CacheStatus,
+    FallbackReason,
+    FileFingerprint,
+    SnapshotManifest,
+)
+from repodna.performance.parallel import (
+    get_current_peak_memory_mb,
+    parse_files_bounded,
+    read_and_hash_files_parallel,
+    resolve_worker_count,
+)
 from repodna.rules.health import evaluate_architecture_health
 from repodna.schemas.models import (
     AnalysisResult,
@@ -28,6 +57,7 @@ from repodna.schemas.models import (
     GitInsights,
     LanguageBreakdownItem,
     LanguageSupportLevel,
+    PerformanceMetrics,
     ScanLimits,
     ScanRequest,
     ScanStatus,
@@ -40,12 +70,12 @@ from repodna.schemas.models import (
 from repodna.security.validators import (
     SENSITIVE_FILENAMES,
     is_safe_subpath,
-    scan_content_for_secrets,
     validate_local_directory,
 )
 from repodna.storage.workspace import clone_github_repo_safely
 
 ProgressCallback = Callable[[ScanStatus, str, float, int, int], None]
+PerfProgressCallback = Callable[[dict[str, Any]], None]
 
 IGNORED_DIRS = {
     ".git",
@@ -132,10 +162,93 @@ class ScanTimeoutError(TimeoutError):
     """Raised when a scan exceeds its configured timeout_seconds."""
 
 
+def _fast_git_head_sha(root_path: Path) -> str | None:
+    """Fast read-only Git HEAD SHA check for content-verified snapshot identity."""
+    if not (root_path / ".git").exists():
+        return None
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    try:
+        proc = subprocess.run(
+            ["git", "--no-optional-locks", "-C", str(root_path), "rev-parse", "HEAD"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+            env=env,
+            check=False,
+        )
+        if proc.returncode == 0:
+            cand = proc.stdout.strip()
+            if len(cand) == 40 and all(c in "0123456789abcdefABCDEF" for c in cand):
+                return cand.lower()
+    except Exception:
+        pass
+    return None
+
+
+def _artifact_to_parsed_data(art: CachedFileArtifact) -> ParsedFileData:
+    return ParsedFileData(
+        language=art.language,
+        support_level=art.support_level,
+        lines_total=art.lines_total,
+        lines_code=art.lines_code,
+        lines_comment=art.lines_comment,
+        lines_blank=art.lines_blank,
+        raw_imports=[
+            RawImportStatement(
+                module_specifier=imp.module_specifier,
+                imported_names=list(imp.imported_names),
+                line=imp.line,
+                is_relative=imp.is_relative,
+                relative_level=imp.relative_level,
+                is_dynamic=imp.is_dynamic,
+            )
+            for imp in art.raw_imports
+        ],
+        symbols=list(art.symbols),
+        parser_used=art.parser_used,
+    )
+
+
+def _parsed_data_to_artifact(
+    content_sha256: str,
+    pdata: ParsedFileData,
+    secret_warnings: list[str],
+) -> CachedFileArtifact:
+    return CachedFileArtifact(
+        schema_version=CACHE_SCHEMA_VERSION,
+        content_sha256=content_sha256,
+        language=pdata.language,
+        support_level=pdata.support_level,
+        lines_total=pdata.lines_total,
+        lines_code=pdata.lines_code,
+        lines_comment=pdata.lines_comment,
+        lines_blank=pdata.lines_blank,
+        raw_imports=[
+            CachedRawImport(
+                module_specifier=imp.module_specifier,
+                imported_names=list(imp.imported_names),
+                line=imp.line,
+                is_relative=imp.is_relative,
+                relative_level=imp.relative_level,
+                is_dynamic=imp.is_dynamic,
+            )
+            for imp in pdata.raw_imports
+        ],
+        symbols=list(pdata.symbols),
+        parser_used=pdata.parser_used,
+        secret_warnings=list(secret_warnings),
+    )
+
+
 def run_repository_analysis(
     request: ScanRequest,
     on_progress: ProgressCallback | None = None,
     is_cancelled: Callable[[], bool] | None = None,
+    cache: PersistentPerformanceCache | None = None,
+    on_perf_progress: PerfProgressCallback | None = None,
 ) -> AnalysisResult:
     """Execute end-to-end static architectural analysis on a local directory, GitHub URL, or demo dataset."""
     start_monotonic = time.monotonic()
@@ -151,9 +264,19 @@ def run_repository_analysis(
             safe_pct = min(99.0, max(0.0, pct))
             on_progress(safe_status, msg, safe_pct, disc, proc)
 
+    def notify_perf(info: dict[str, Any]) -> None:
+        if on_perf_progress:
+            info["elapsed_ms"] = max(1, int((time.monotonic() - start_monotonic) * 1000))
+            on_perf_progress(info)
+
     if request.source_type == SourceType.DEMO or request.target.strip().lower() == "demo":
         notify(ScanStatus.EVALUATING_RULES, "Loading labeled Demo Repository dataset...", 95.0, 7, 7)
         return build_labeled_demo_analysis()
+
+    mode_req = AnalysisMode(getattr(request, "analysis_mode", "auto"))
+    use_cache = bool(getattr(request, "use_cache", True))
+    workers = getattr(request, "workers", None)
+    active_cache = cache if cache is not None else (get_performance_cache() if use_cache else None)
 
     if request.source_type == SourceType.GITHUB:
         notify(ScanStatus.CLONING, f"Validating and cloning GitHub repository {request.target}...", 8.0, 0, 0)
@@ -172,6 +295,11 @@ def run_repository_analysis(
                 start_monotonic=start_monotonic,
                 notify=notify,
                 is_cancelled=is_cancelled,
+                analysis_mode=mode_req,
+                use_cache=use_cache,
+                workers=workers,
+                cache=active_cache,
+                notify_perf=notify_perf,
             )
 
     resolved_root = validate_local_directory(request.target)
@@ -185,6 +313,11 @@ def run_repository_analysis(
         start_monotonic=start_monotonic,
         notify=notify,
         is_cancelled=is_cancelled,
+        analysis_mode=mode_req,
+        use_cache=use_cache,
+        workers=workers,
+        cache=active_cache,
+        notify_perf=notify_perf,
     )
 
 
@@ -240,8 +373,17 @@ def _analyze_directory_internal(
     start_monotonic: float,
     notify: Callable[[ScanStatus, str, float, int, int], None],
     is_cancelled: Callable[[], bool] | None,
+    analysis_mode: AnalysisMode = AnalysisMode.AUTO,
+    use_cache: bool = True,
+    workers: int | None = None,
+    cache: PersistentPerformanceCache | None = None,
+    notify_perf: Callable[[dict[str, Any]], None] | None = None,
 ) -> AnalysisResult:
+    phase_timings_ms: dict[str, float] = {}
+    t_disc_start = time.perf_counter()
     notify(ScanStatus.DISCOVERING, f"Discovering files in {repo_name}...", 15.0, 0, 0)
+    if notify_perf:
+        notify_perf({"current_phase": "discovering", "analysis_mode": analysis_mode.value})
 
     discovered_files: list[tuple[Path, str, int]] = []
     skipped_items: list[SkippedItem] = []
@@ -357,92 +499,287 @@ def _analyze_directory_internal(
         for d in reversed(subdirs_to_visit):
             stack.append(d)
 
+    phase_timings_ms["discovery"] = round((time.perf_counter() - t_disc_start) * 1000.0, 2)
     total_discovered = len(discovered_files)
     notify(
         ScanStatus.PARSING,
-        f"Parsing AST and imports across {total_discovered} files...",
-        30.0,
+        f"Reading and fingerprinting {total_discovered} files...",
+        24.0,
         total_discovered,
         0,
     )
 
-    parsed_map: dict[str, ParsedFileData] = {}
-    file_nodes: list[FileNode] = []
-    all_file_ids: set[str] = {rel_id for _, rel_id, _ in discovered_files}
+    # Phase 2: Parallel File Read, Decode & SHA-256 Content Hashing
+    t_io_start = time.perf_counter()
+    try:
+        read_results, io_workers_used = read_and_hash_files_parallel(
+            discovered_files=discovered_files,
+            max_file_size_bytes=limits.max_file_size_bytes,
+            requested_workers=workers,
+            is_cancelled=is_cancelled,
+        )
+    except InterruptedError as exc:
+        raise ScanCancelledError(str(exc)) from exc
+    _check_abort(start_monotonic, limits, is_cancelled)
+
+    valid_files_meta: list[tuple[Path, str, int, str, str, str]] = []  # (abs, rel_id, fsize, content, enc, sha256)
+    file_fingerprints: dict[str, FileFingerprint] = {}
+    all_file_ids: set[str] = set()
     tsconfig_aliases: dict[str, list[str]] = {}
     go_modules: dict[str, str] = {}
 
-    for idx, (abs_path, rel_id, fsize) in enumerate(discovered_files):
-        _check_abort(start_monotonic, limits, is_cancelled)
-        if idx % 20 == 0 or idx == total_discovered - 1:
-            pct = 30.0 + (idx / max(1, total_discovered)) * 35.0
-            notify(
-                ScanStatus.PARSING,
-                f"Parsing {rel_id} ({idx + 1}/{total_discovered})...",
-                round(pct, 1),
-                total_discovered,
-                idx + 1,
-            )
-
-        fname = abs_path.name
-        lower_fname = fname.lower()
-        ext = abs_path.suffix.lower()
-        parent_dir = str(Path(rel_id).parent.as_posix())
-        if parent_dir == ".":
-            parent_dir = ""
-
-        secret_warnings: list[str] = []
-        if lower_fname in SENSITIVE_FILENAMES:
-            secret_warnings.append(f"Sensitive filename '{fname}' present in repository")
-
-        try:
-            with abs_path.open("rb") as fh:
-                raw_bytes = fh.read(limits.max_file_size_bytes)
-        except OSError as exc:
-            skipped_items.append(SkippedItem(path=rel_id, reason="read_error", detail=str(exc)))
-            all_file_ids.discard(rel_id)
+    for (abs_path, rel_id, fsize), (_, decoded_content, enc, content_sha, _, read_err) in zip(
+        discovered_files, read_results, strict=True
+    ):
+        if read_err is not None:
+            skipped_items.append(SkippedItem(path=rel_id, reason="read_error", detail=read_err))
             continue
-
-        decoded_content, _ = _decode_source_bytes(raw_bytes)
         if decoded_content is None:
             skipped_items.append(
                 SkippedItem(path=rel_id, reason="binary_file", detail="Detected binary null bytes in file header.")
             )
-            all_file_ids.discard(rel_id)
             continue
 
-        content = decoded_content
+        fname = abs_path.name
+        lower_fname = fname.lower()
+        parent_dir = str(Path(rel_id).parent.as_posix())
+        if parent_dir == ".":
+            parent_dir = ""
 
-        # Extract tsconfig/jsconfig path aliases and go.mod module declarations for exact resolution
         if lower_fname in ("tsconfig.json", "jsconfig.json", "tsconfig.base.json"):
-            extracted_aliases = parse_tsconfig_aliases(parent_dir, content)
+            extracted_aliases = parse_tsconfig_aliases(parent_dir, decoded_content)
             for k, v in extracted_aliases.items():
                 tsconfig_aliases.setdefault(k, []).extend(x for x in v if x not in tsconfig_aliases.get(k, []))
         elif lower_fname == "go.mod":
-            go_mod_info = parse_go_mod_module(parent_dir, content)
+            go_mod_info = parse_go_mod_module(parent_dir, decoded_content)
             if go_mod_info:
                 go_modules[go_mod_info[0]] = go_mod_info[1]
 
-        # Fast secret check using pre-filter regex
-        if lower_fname not in SENSITIVE_FILENAMES and "test" not in rel_id.lower():
-            secret_warnings.extend(scan_content_for_secrets(content, max_warnings=5))
+        is_sens = lower_fname in SENSITIVE_FILENAMES
+        all_file_ids.add(rel_id)
+        valid_files_meta.append((abs_path, rel_id, fsize, decoded_content, enc, content_sha))
+        file_fingerprints[rel_id] = FileFingerprint(
+            rel_path=rel_id,
+            content_sha256=content_sha,
+            size_bytes=fsize,
+            encoding=enc,
+            is_sensitive=is_sens,
+        )
 
-        if lower_fname in SENSITIVE_FILENAMES:
-            lang, sup, _ = detect_language(fname, ext)
-            lines_count = len(content.splitlines())
-            pdata = ParsedFileData(
-                language=lang,
-                support_level=sup,
-                lines_total=lines_count,
-                lines_code=lines_count,
-                lines_comment=0,
-                lines_blank=0,
-                parser_used="redacted_sensitive_file",
+    phase_timings_ms["io_and_hash"] = round((time.perf_counter() - t_io_start) * 1000.0, 2)
+
+    # Phase 3: Snapshot Identity, Exact Warm Hit Check, and Execution Plan
+    t_plan_start = time.perf_counter()
+    parser_fp = get_parser_and_grammar_fingerprint()
+    limits_fp = compute_limits_fingerprint(limits)
+    resolver_fp = compute_resolver_config_fingerprint(tsconfig_aliases, go_modules)
+    repo_identity = compute_repo_identity(root_path, source_type.value, target_display)
+    git_head_sha = _fast_git_head_sha(root_path)
+    snapshot_identity = compute_manifest_snapshot_identity(
+        repo_identity=repo_identity,
+        git_commit_sha=git_head_sha,
+        file_fingerprints=file_fingerprints,
+        limits_fp=limits_fp,
+    )
+    snapshot_cache_key = compute_snapshot_cache_key(
+        repo_identity=repo_identity,
+        snapshot_identity=snapshot_identity,
+        limits_fp=limits_fp,
+        parser_fp=parser_fp,
+    )
+
+    exact_manifest: SnapshotManifest | None = None
+    exact_result: AnalysisResult | None = None
+    exact_corrupted = False
+    previous_manifest: SnapshotManifest | None = None
+    prior_corrupted = False
+
+    if use_cache and cache is not None and source_type == SourceType.LOCAL and analysis_mode != AnalysisMode.FULL:
+        exact_manifest, exact_result, exact_corrupted = cache.get_exact_snapshot(snapshot_cache_key)
+        if exact_result is None:
+            previous_manifest, _, prior_corrupted = cache.get_latest_repo_snapshot(repo_identity, limits_fp)
+
+    plan = decide_execution_plan(
+        mode_requested=analysis_mode,
+        use_cache=use_cache and cache is not None,
+        source_type_value=source_type.value,
+        exact_snapshot_hit=exact_result is not None,
+        previous_manifest=previous_manifest,
+        current_files=file_fingerprints,
+        limits_fp=limits_fp,
+        prior_cache_corrupted=exact_corrupted or prior_corrupted,
+    )
+    phase_timings_ms["plan_and_lookup"] = round((time.perf_counter() - t_plan_start) * 1000.0, 2)
+
+    workers_requested_eff = resolve_worker_count(workers, len(valid_files_meta))
+
+    # Fast path: Exact content-verified warm snapshot hit!
+    if plan.mode_executed == "warm_snapshot" and exact_result is not None and exact_manifest is not None:
+        duration_ms = max(1, int((time.monotonic() - start_monotonic) * 1000))
+        warm_perf = PerformanceMetrics(
+            analysis_mode_requested=analysis_mode.value,
+            analysis_mode_executed="warm_snapshot",
+            cache_status=CacheStatus.HIT.value,
+            fallback_reason=None,
+            fallback_detail=None,
+            snapshot_identity=snapshot_identity,
+            previous_snapshot_identity=exact_manifest.snapshot_identity,
+            total_files=exact_result.total_files,
+            reused_files=exact_result.total_files,
+            reparsed_files=0,
+            added_files=0,
+            modified_files=0,
+            deleted_files=0,
+            renamed_files=0,
+            affected_closure_files=0,
+            cache_hits=exact_result.total_files,
+            cache_misses=0,
+            cache_hit_ratio=1.0,
+            workers_requested=workers_requested_eff,
+            workers_used=io_workers_used,
+            parallel_mode="thread_pool" if io_workers_used > 1 else "sequential",
+            phase_timings_ms=phase_timings_ms,
+            peak_memory_mb=get_current_peak_memory_mb(),
+        )
+        if notify_perf:
+            notify_perf(
+                {
+                    "current_phase": "warm_snapshot_hit",
+                    "reused_files": exact_result.total_files,
+                    "reparsed_files": 0,
+                    "cache_status": CacheStatus.HIT.value,
+                    "workers_used": io_workers_used,
+                    "analysis_mode": "warm_snapshot",
+                }
             )
-        else:
-            pdata = parse_source_file(fname, ext, content)
+        notify(
+            ScanStatus.EVALUATING_RULES,
+            f"Loaded verified warm snapshot ({exact_result.total_files} files reused from cache)...",
+            98.0,
+            exact_result.total_files,
+            exact_result.total_files,
+        )
+        return exact_result.model_copy(
+            update={
+                "analysis_id": str(uuid.uuid4()),
+                "analyzed_at": datetime.now(UTC),
+                "duration_ms": duration_ms,
+                "performance": warm_perf,
+            }
+        )
 
+    # Phase 4: Layer-1 Content-Addressable File Parse Cache Lookup + Bounded Parallel Parsing
+    t_parse_start = time.perf_counter()
+    artifact_keys_by_rel: dict[str, str] = {}
+    for abs_path, rel_id, _fsize, _content, _enc, content_sha in valid_files_meta:
+        fname = abs_path.name
+        ext = abs_path.suffix.lower()
+        is_sens = fname.lower() in SENSITIVE_FILENAMES
+        is_test = "test" in rel_id.lower()
+        artifact_keys_by_rel[rel_id] = compute_file_artifact_key(
+            content_sha256=content_sha,
+            filename=fname,
+            extension=ext,
+            is_sensitive=is_sens,
+            is_test_path=is_test,
+            parser_fp=parser_fp,
+        )
+
+    cached_artifacts_by_key: dict[str, CachedFileArtifact] = {}
+    corrupted_file_artifacts = 0
+    if plan.reuse_file_cache and cache is not None and artifact_keys_by_rel:
+        cached_artifacts_by_key, corrupted_file_artifacts = cache.get_file_artifacts_many(
+            artifact_keys_by_rel.values()
+        )
+
+    parsed_map: dict[str, ParsedFileData] = {}
+    secret_warnings_map: dict[str, list[str]] = {}
+    items_to_parse: list[tuple[str, str, str, str]] = []
+    reused_count = 0
+
+    for abs_path, rel_id, _fsize, content, _enc, _sha in valid_files_meta:
+        akey = artifact_keys_by_rel[rel_id]
+        cached_art = cached_artifacts_by_key.get(akey)
+        if cached_art is not None:
+            parsed_map[rel_id] = _artifact_to_parsed_data(cached_art)
+            secret_warnings_map[rel_id] = list(cached_art.secret_warnings)
+            reused_count += 1
+        else:
+            items_to_parse.append((rel_id, abs_path.name, abs_path.suffix.lower(), content))
+
+    reparsed_count = len(items_to_parse)
+    notify(
+        ScanStatus.PARSING,
+        f"Parsing {reparsed_count} file(s) ({reused_count} reused from cache)...",
+        32.0,
+        len(valid_files_meta),
+        reused_count,
+    )
+    if notify_perf:
+        notify_perf(
+            {
+                "current_phase": "parsing",
+                "reused_files": reused_count,
+                "reparsed_files": reparsed_count,
+                "cache_status": (
+                    CacheStatus.BYPASSED.value
+                    if not use_cache
+                    else CacheStatus.RECOVERED.value
+                    if (exact_corrupted or prior_corrupted or corrupted_file_artifacts > 0)
+                    else CacheStatus.PARTIAL.value
+                    if reused_count > 0
+                    else CacheStatus.MISS.value
+                ),
+                "analysis_mode": plan.mode_executed,
+            }
+        )
+
+    def _on_parse_progress(done_cnt: int) -> None:
+        total_v = max(1, len(valid_files_meta))
+        processed_now = reused_count + done_cnt
+        pct = 32.0 + (processed_now / total_v) * 33.0
+        notify(
+            ScanStatus.PARSING,
+            f"Parsed {done_cnt}/{reparsed_count} modified/uncached files ({reused_count} cached)...",
+            round(pct, 1),
+            total_v,
+            processed_now,
+        )
+
+    try:
+        freshly_parsed, parse_workers_used, parallel_mode = parse_files_bounded(
+            items_to_parse=items_to_parse,
+            requested_workers=workers,
+            is_cancelled=is_cancelled,
+            on_batch_done=_on_parse_progress,
+        )
+    except InterruptedError as exc:
+        raise ScanCancelledError(str(exc)) from exc
+    _check_abort(start_monotonic, limits, is_cancelled)
+
+    new_artifacts_to_store: dict[str, CachedFileArtifact] = {}
+    sha_by_rel = {rel_id: sha for _, rel_id, _, _, _, sha in valid_files_meta}
+    for rel_id, (pdata, swarns) in freshly_parsed.items():
         parsed_map[rel_id] = pdata
+        secret_warnings_map[rel_id] = swarns
+        if use_cache and cache is not None:
+            new_artifacts_to_store[artifact_keys_by_rel[rel_id]] = _parsed_data_to_artifact(
+                content_sha256=sha_by_rel[rel_id],
+                pdata=pdata,
+                secret_warnings=swarns,
+            )
+
+    if new_artifacts_to_store and use_cache and cache is not None:
+        cache.put_file_artifacts_many(new_artifacts_to_store)
+
+    file_nodes: list[FileNode] = []
+    for abs_path, rel_id, fsize, _content, _enc, _sha in valid_files_meta:
+        fname = abs_path.name
+        ext = abs_path.suffix.lower()
+        parent_dir = str(Path(rel_id).parent.as_posix())
+        if parent_dir == ".":
+            parent_dir = ""
+        pdata = parsed_map[rel_id]
         file_nodes.append(
             FileNode(
                 id=rel_id,
@@ -457,11 +794,14 @@ def _analyze_directory_internal(
                 lines_comment=pdata.lines_comment,
                 lines_blank=pdata.lines_blank,
                 symbols=pdata.symbols,
-                secret_warnings=secret_warnings,
+                secret_warnings=secret_warnings_map.get(rel_id, []),
             )
         )
 
+    phase_timings_ms["parse_and_cache"] = round((time.perf_counter() - t_parse_start) * 1000.0, 2)
+
     _check_abort(start_monotonic, limits, is_cancelled)
+    t_graph_start = time.perf_counter()
     notify(
         ScanStatus.BUILDING_GRAPH,
         "Resolving module imports and computing Tarjan SCC dependency graph...",
@@ -478,6 +818,7 @@ def _analyze_directory_internal(
     raw_edges: list[tuple[str, str, list[str], int]] = []
     unresolved_internal_count = 0
     dynamic_imports_count = 0
+    files_with_unresolved_internal: list[str] = []
 
     for fnode in file_nodes:
         pdata = parsed_map[fnode.id]
@@ -490,18 +831,24 @@ def _analyze_directory_internal(
         )
         fnode.imports_external = ext_pkgs
         fnode.unresolved_imports = unres_list
+        has_unres_internal = False
         for u in unres_list:
             if u.reason == "dynamic_import":
                 dynamic_imports_count += 1
             else:
                 unresolved_internal_count += 1
+                has_unres_internal = True
+        if has_unres_internal:
+            files_with_unresolved_internal.append(fnode.id)
 
         for target_id, raw_imp in resolved_pairs:
             raw_edges.append((fnode.id, target_id, raw_imp.imported_names, raw_imp.line))
 
     edges, cycles, graph_metrics = build_dependency_graph(file_nodes, raw_edges)
+    phase_timings_ms["resolve_and_graph"] = round((time.perf_counter() - t_graph_start) * 1000.0, 2)
 
     _check_abort(start_monotonic, limits, is_cancelled)
+    t_git_start = time.perf_counter()
     notify(
         ScanStatus.ANALYZING_GIT,
         "Inspecting Git commit history and file churn hotspots...",
@@ -514,8 +861,10 @@ def _analyze_directory_internal(
         files=file_nodes,
         timeout_seconds=min(15.0, limits.timeout_seconds * 0.3),
     )
+    phase_timings_ms["git_insights"] = round((time.perf_counter() - t_git_start) * 1000.0, 2)
 
     _check_abort(start_monotonic, limits, is_cancelled)
+    t_rules_start = time.perf_counter()
     notify(
         ScanStatus.EVALUATING_RULES,
         "Evaluating rule-based Architecture Health Report...",
@@ -524,6 +873,7 @@ def _analyze_directory_internal(
         len(file_nodes),
     )
     health_report = evaluate_architecture_health(file_nodes, edges, cycles, graph_metrics)
+    phase_timings_ms["health_rules"] = round((time.perf_counter() - t_rules_start) * 1000.0, 2)
 
     lang_agg: dict[str, dict[str, int | LanguageSupportLevel]] = defaultdict(
         lambda: {
@@ -621,6 +971,67 @@ def _analyze_directory_internal(
     )
 
     duration_ms = max(1, int((time.monotonic() - start_monotonic) * 1000))
+    total_checked = reused_count + reparsed_count
+    hit_ratio = round(reused_count / total_checked, 4) if total_checked > 0 else 0.0
+    if not use_cache:
+        final_cache_status = CacheStatus.BYPASSED.value
+    elif exact_corrupted or prior_corrupted or corrupted_file_artifacts > 0:
+        final_cache_status = CacheStatus.RECOVERED.value
+    elif reused_count == total_checked and total_checked > 0:
+        final_cache_status = CacheStatus.HIT.value
+    elif reused_count > 0:
+        final_cache_status = CacheStatus.PARTIAL.value
+    else:
+        final_cache_status = CacheStatus.MISS.value
+
+    effective_workers = max(io_workers_used, parse_workers_used)
+    effective_parallel_mode = (
+        parallel_mode
+        if parallel_mode == "process_pool"
+        else ("thread_pool" if io_workers_used > 1 else "sequential")
+    )
+
+    delta_obj = plan.delta
+    perf_metrics = PerformanceMetrics(
+        analysis_mode_requested=analysis_mode.value,
+        analysis_mode_executed=plan.mode_executed,
+        cache_status=final_cache_status,
+        fallback_reason=(
+            plan.fallback_reason.value if plan.fallback_reason != FallbackReason.NONE else None
+        ),
+        fallback_detail=plan.fallback_detail,
+        snapshot_identity=snapshot_identity,
+        previous_snapshot_identity=previous_manifest.snapshot_identity if previous_manifest else None,
+        total_files=len(file_nodes),
+        reused_files=reused_count,
+        reparsed_files=reparsed_count,
+        added_files=len(delta_obj.added) if delta_obj else 0,
+        modified_files=len(delta_obj.modified) if delta_obj else 0,
+        deleted_files=len(delta_obj.deleted) if delta_obj else 0,
+        renamed_files=len(delta_obj.renamed) if delta_obj else 0,
+        affected_closure_files=len(delta_obj.affected_closure) if delta_obj else 0,
+        cache_hits=reused_count,
+        cache_misses=reparsed_count,
+        cache_hit_ratio=hit_ratio,
+        workers_requested=workers_requested_eff,
+        workers_used=effective_workers,
+        parallel_mode=effective_parallel_mode,
+        phase_timings_ms=phase_timings_ms,
+        peak_memory_mb=get_current_peak_memory_mb(),
+    )
+
+    if notify_perf:
+        notify_perf(
+            {
+                "current_phase": "finalizing",
+                "reused_files": reused_count,
+                "reparsed_files": reparsed_count,
+                "cache_status": final_cache_status,
+                "workers_used": effective_workers,
+                "analysis_mode": plan.mode_executed,
+            }
+        )
+
     notify(
         ScanStatus.EVALUATING_RULES,
         "Finalizing architecture intelligence report...",
@@ -629,7 +1040,7 @@ def _analyze_directory_internal(
         len(file_nodes),
     )
 
-    return AnalysisResult(
+    result = AnalysisResult(
         analysis_id=str(uuid.uuid4()),
         repo_name=repo_name,
         source_type=source_type,
@@ -649,7 +1060,36 @@ def _analyze_directory_internal(
         health_report=health_report,
         git_insights=git_insights,
         transparency=transparency,
+        performance=perf_metrics,
     )
+
+    # Phase 6: Atomic Layer-2 Snapshot Publication (only on non-cancelled complete local analysis)
+    if use_cache and cache is not None and source_type == SourceType.LOCAL:
+        _check_abort(start_monotonic, limits, is_cancelled)
+        rev_deps: dict[str, list[str]] = defaultdict(list)
+        for edge in edges:
+            rev_deps[edge.target].append(edge.source)
+        manifest = SnapshotManifest(
+            schema_version=CACHE_SCHEMA_VERSION,
+            repo_identity=repo_identity,
+            snapshot_identity=snapshot_identity,
+            git_commit_sha=git_head_sha,
+            limits_fingerprint=limits_fp,
+            resolver_config_fingerprint=resolver_fp,
+            tsconfig_aliases=tsconfig_aliases,
+            go_modules=go_modules,
+            files=file_fingerprints,
+            reverse_deps={k: sorted(set(v)) for k, v in rev_deps.items()},
+            files_with_unresolved_imports=sorted(set(files_with_unresolved_internal)),
+        )
+        cache.put_repo_snapshot(
+            snapshot_key=snapshot_cache_key,
+            repo_label=repo_name,
+            manifest=manifest,
+            result=result,
+        )
+
+    return result
 
 
 def build_labeled_demo_analysis() -> AnalysisResult:

@@ -19,6 +19,12 @@ from repodna.performance.identity import (
     get_parser_and_grammar_fingerprint,
     is_resolver_config_file,
 )
+from repodna.performance.incremental import (
+    ExecutionPlan,
+    compute_affected_closure,
+    compute_snapshot_delta,
+    decide_execution_plan,
+)
 from repodna.performance.models import (
     AnalysisMode,
     CachedBrainFileArtifact,
@@ -33,6 +39,12 @@ from repodna.performance.models import (
     SnapshotManifest,
     WorkspaceCacheSummary,
 )
+from repodna.performance.parallel import (
+    get_current_peak_memory_mb,
+    parse_files_bounded,
+    read_and_hash_files_parallel,
+    resolve_worker_count,
+)
 
 __all__ = [
     "CACHE_SCHEMA_VERSION",
@@ -43,6 +55,7 @@ __all__ = [
     "CachedBrainFileArtifact",
     "CachedFileArtifact",
     "CachedRawImport",
+    "ExecutionPlan",
     "FallbackReason",
     "FileFingerprint",
     "PerformanceMetrics",
@@ -50,6 +63,7 @@ __all__ = [
     "SnapshotDelta",
     "SnapshotManifest",
     "WorkspaceCacheSummary",
+    "compute_affected_closure",
     "compute_brain_artifact_key",
     "compute_content_sha256",
     "compute_file_artifact_key",
@@ -58,8 +72,14 @@ __all__ = [
     "compute_repo_identity",
     "compute_resolver_config_fingerprint",
     "compute_snapshot_cache_key",
+    "compute_snapshot_delta",
+    "decide_execution_plan",
+    "get_current_peak_memory_mb",
     "get_default_cache_dir",
     "get_parser_and_grammar_fingerprint",
     "get_performance_cache",
     "is_resolver_config_file",
+    "parse_files_bounded",
+    "read_and_hash_files_parallel",
+    "resolve_worker_count",
 ]
