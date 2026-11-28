@@ -4,6 +4,35 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-11-29
+
+### Added
+- **Performance Engine (`repodna.performance`)**:
+  - Persistent SQLite WAL content-addressable cache (`PersistentPerformanceCache`) stored strictly outside analyzed repositories (`REPODNA_CACHE_DIR` overridable) using pure JSON + `zlib` + SHA-256 verification (zero `pickle`), 512 MB LRU quota eviction, schema version invalidation, and automatic corruption self-healing.
+  - Layer-1A per-file parse cache (`file_artifacts`), Layer-1B deep `SymbolIndexer` extraction cache (`brain_artifacts`), and Layer-2 full repository snapshot cache (`repo_snapshots`).
+  - Incremental Analysis Engine (`compute_snapshot_delta`, `compute_affected_closure`, `decide_execution_plan`) with content SHA-256 manifest hashing, transitive reverse-dependency closure, and conservative full-analysis fallback with machine-readable `FallbackReason`.
+  - Empirically calibrated bounded parallelism (`read_and_hash_files_parallel` via `ThreadPoolExecutor`, `parse_files_bounded` via thread-local Tree-sitter parsers or coarse-batched `ProcessPoolExecutor` above threshold).
+- **Performance API, CLI & MCP Integration**:
+  - FastAPI endpoints: `GET /api/cache/stats`, `POST /api/cache/clear`, `GET /api/analyses/{analysis_id}/performance`, plus in-flight duplicate scan job coalescing and live `ScanProgress` cache/reused/reparsed telemetry.
+  - CLI commands & flags: `repodna analyze --mode {auto,incremental,full} --no-cache --workers N`, `repodna cache stats|clear`, and `repodna performance report`.
+  - MCP server exposes `snapshot_freshness` and `persistent_cache_hit` while preserving all 23 tools and strict stdout cleanliness.
+- **Frontend Performance Workstation & Large Graph Optimization**:
+  - Simple mode compact execution mode/latency pill and Advanced mode Performance Engine diagnostics card (`cache_status`, reused/reparsed counts, workers, fallback reason) with full TR/EN localization.
+  - Guardrails & Performance Cache controls modal (analysis mode, worker cap, cache toggle, live cache usage summary, one-click Clear Cache).
+  - Separated React Flow layout geometry (`computeBaseGraphLayout`) from selection/styling (`applySelectionToLayout`), added honest compact-mode edge truncation disclosure, and added CSS `content-visibility: auto` containment on workspace panels.
+- **Verification, Benchmarks & Documentation**:
+  - 7-repository Scenario A–K benchmark suite (`benchmarks/run_v08_benchmarks.py`) covering `RepoDNA`, `psf/requests`, `pallets/flask`, `colinhacks/zod`, `expressjs/express`, `go-chi/chi`, and `BurntSushi/ripgrep` (49/49 mutation equivalence checks passed).
+  - Seeded differential mutation equivalence suite (`test_differential_equivalence.py`), adversarial security suite (`test_performance_security.py`), Playwright Chromium performance E2E suite (`frontend/e2e/performance.spec.ts`), and cross-platform GitHub Actions matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`).
+  - Complete performance documentation under `docs/performance/` (`BASELINE.md`, `RESEARCH.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `CACHE.md`, `FAILURE-MODES.md`, `VALIDATION.md`, `RELEASE-GATE.md`) and `docs/design/ADR-003-PERFORMANCE-ENGINE.md`.
+
+### Changed
+- **Symbol & Cross-Reference Resolution (`repodna.brain.indexer`, `extractor`, `evidence`)**: Eliminated $O(R \times F)$ linear `Path.stem` scans via pre-built $O(1)$ stem indexes, memoized module specifier resolution, and Pydantic v2 Rust `TypeAdapter` cache hydration — cutting `colinhacks/zod` cold E2E from `42.80 s` to **`3.14 s`** (**13.64×**) and warm E2E to **`1.14 s`** (**37.47×**).
+- **Graph Engine (`repodna.graph.engine`)**: Added integer-indexed `GraphIndex` adjacency structures for Tarjan SCC, weakly connected components, and Johnson cycle enumeration.
+- **Deterministic JSON Exporter (`repodna.reports.exporter`)**: Normalized volatile `performance` telemetry under `deterministic=True` so repeated exports remain byte-for-byte identical across cold, warm, and incremental runs.
+
+### Fixed
+- Mobile header navigation (`< 600px`) now preserves visible tab icons with accessible `aria-label` attributes and WCAG 2.2 compliant `28×28px` tap targets.
+
 ## [0.7.0] - 2026-11-11
 
 ### Added
