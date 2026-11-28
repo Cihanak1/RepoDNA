@@ -66,7 +66,7 @@ def test_symlink_escape_outside_repo_is_blocked_and_never_cached(
     file_ids = {f.id for f in result.files}
     assert "safe.py" in file_ids
     assert "escape.py" not in file_ids
-    assert any(s.reason == "symlink_outside_root" for s in result.transparency.skipped_files)
+    assert any(s.reason == "symlink_blocked" for s in result.transparency.skipped_files)
 
     # Confirm second warm run also never surfaces the escaped symlink
     warm = run_repository_analysis(
