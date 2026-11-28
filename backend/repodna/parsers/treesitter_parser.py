@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
+import threading
 from typing import Any
 
 from repodna.parsers.base import (
@@ -14,37 +15,71 @@ from repodna.parsers.base import (
 )
 from repodna.schemas.models import LanguageSupportLevel, SymbolItem
 
-# Lazy-loaded Tree-sitter parsers per language key
-_TS_PARSERS: dict[str, Any] = {}
+# Thread-safe compiled Language objects shared globally; Parser instances are strictly thread-local
+_TS_INIT_LOCK = threading.Lock()
+_TS_LANGUAGES: dict[str, Any] = {}
 _TS_AVAILABLE: dict[str, str] = {}
+_TS_THREAD_LOCAL = threading.local()
+
+
+class _ThreadLocalParsers:
+    """Thread-safe mapping proxy providing one Tree-sitter Parser per thread per language."""
+
+    def get(self, key: str, default: Any = None) -> Any:
+        _init_treesitter_parsers()
+        lang = _TS_LANGUAGES.get(key)
+        if lang is None:
+            return default
+        local_map: dict[str, Any] | None = getattr(_TS_THREAD_LOCAL, "parsers", None)
+        if local_map is None:
+            local_map = {}
+            _TS_THREAD_LOCAL.parsers = local_map
+        parser = local_map.get(key)
+        if parser is None:
+            from tree_sitter import Parser
+
+            parser = Parser(lang)
+            local_map[key] = parser
+        return parser
+
+    def __bool__(self) -> bool:
+        return bool(_TS_LANGUAGES)
+
+    def __contains__(self, key: object) -> bool:
+        return key in _TS_LANGUAGES
+
+
+_TS_PARSERS = _ThreadLocalParsers()
 
 
 def _init_treesitter_parsers() -> None:
-    if _TS_PARSERS:
+    if _TS_LANGUAGES:
         return
-    try:
-        from tree_sitter import Language, Parser
-    except ImportError:
-        return
-
-    loaders: list[tuple[str, str, str]] = [
-        ("python", "tree_sitter_python", "language"),
-        ("javascript", "tree_sitter_javascript", "language"),
-        ("typescript", "tree_sitter_typescript", "language_typescript"),
-        ("tsx", "tree_sitter_typescript", "language_tsx"),
-        ("go", "tree_sitter_go", "language"),
-        ("rust", "tree_sitter_rust", "language"),
-    ]
-    for key, mod_name, fn_name in loaders:
+    with _TS_INIT_LOCK:
+        if _TS_LANGUAGES:
+            return
         try:
-            mod = __import__(mod_name)
-            lang_fn = getattr(mod, fn_name)
-            ts_lang = Language(lang_fn())
-            parser = Parser(ts_lang)
-            _TS_PARSERS[key] = parser
-            _TS_AVAILABLE[key] = f"tree-sitter ({mod_name})"
-        except Exception:
-            continue
+            from tree_sitter import Language
+        except ImportError:
+            return
+
+        loaders: list[tuple[str, str, str]] = [
+            ("python", "tree_sitter_python", "language"),
+            ("javascript", "tree_sitter_javascript", "language"),
+            ("typescript", "tree_sitter_typescript", "language_typescript"),
+            ("tsx", "tree_sitter_typescript", "language_tsx"),
+            ("go", "tree_sitter_go", "language"),
+            ("rust", "tree_sitter_rust", "language"),
+        ]
+        for key, mod_name, fn_name in loaders:
+            try:
+                mod = __import__(mod_name)
+                lang_fn = getattr(mod, fn_name)
+                ts_lang = Language(lang_fn())
+                _TS_LANGUAGES[key] = ts_lang
+                _TS_AVAILABLE[key] = f"tree-sitter ({mod_name})"
+            except Exception:
+                continue
 
 
 def get_parser_engine_summary() -> dict[str, str]:
