@@ -374,13 +374,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
 
           {/* Primary View Navigation */}
-          <nav aria-label="Workspace views" className="flex items-center bg-panel p-0.5 rounded-lg border border-line">
+          <nav aria-label="Workspace views" className="flex flex-wrap items-center bg-panel p-0.5 rounded-lg border border-line">
             <button
               type="button"
               data-testid="tab-studio-btn"
+              aria-label={t('header.studioTab')}
+              title={t('header.studioTab')}
               onClick={() => onTabChange('studio')}
               aria-pressed={activeTab === 'studio'}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeTab === 'studio'
                   ? 'bg-accent-solid text-white shadow-xs'
                   : 'text-muted hover:text-ink'
@@ -392,9 +394,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               data-testid="tab-intelligence-btn"
+              aria-label={t('header.intelligenceTab', 'Intelligence')}
+              title={t('header.intelligenceTab', 'Intelligence')}
               onClick={() => onTabChange('intelligence')}
               aria-pressed={activeTab === 'intelligence'}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeTab === 'intelligence'
                   ? 'bg-accent-solid text-white shadow-xs'
                   : 'text-muted hover:text-ink'
@@ -407,9 +411,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               data-testid="tab-report-btn"
+              aria-label={t('header.reportTab')}
+              title={t('header.reportTab')}
               onClick={() => onTabChange('report')}
               aria-pressed={activeTab === 'report'}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeTab === 'report'
                   ? 'bg-accent-solid text-white shadow-xs'
                   : 'text-muted hover:text-ink'
@@ -421,9 +427,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               data-testid="tab-guardian-btn"
+              aria-label={t('header.guardianTab', 'Guardian')}
+              title={t('header.guardianTab', 'Guardian')}
               onClick={() => onTabChange('guardian')}
               aria-pressed={activeTab === 'guardian'}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeTab === 'guardian'
                   ? 'bg-accent-solid text-white shadow-xs'
                   : 'text-muted hover:text-ink'
@@ -435,9 +443,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               data-testid="tab-contract-btn"
+              aria-label={t('header.contractTab', 'Contract')}
+              title={t('header.contractTab', 'Contract')}
               onClick={() => onTabChange('contract')}
               aria-pressed={activeTab === 'contract'}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeTab === 'contract'
                   ? 'bg-accent-solid text-white shadow-xs'
                   : 'text-muted hover:text-ink'
@@ -449,9 +459,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               data-testid="tab-passport-btn"
+              aria-label={t('header.passportTab', 'Passport')}
+              title={t('header.passportTab', 'Passport')}
               onClick={() => onTabChange('passport')}
               aria-pressed={activeTab === 'passport'}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeTab === 'passport'
                   ? 'bg-accent-solid text-white shadow-xs'
                   : 'text-muted hover:text-ink'
@@ -463,9 +475,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               data-testid="tab-history-btn"
+              aria-label={t('header.historyTab', 'Time Machine')}
+              title={t('header.historyTab', 'Time Machine')}
               onClick={() => onTabChange('history')}
               aria-pressed={activeTab === 'history'}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeTab === 'history'
                   ? 'bg-accent-solid text-white shadow-xs'
                   : 'text-muted hover:text-ink'
@@ -477,9 +491,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               data-testid="tab-advisor-btn"
+              aria-label={t('header.advisorTab', 'Refactoring Advisor')}
+              title={t('header.advisorTab', 'Refactoring Advisor')}
               onClick={() => onTabChange('advisor')}
               aria-pressed={activeTab === 'advisor'}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeTab === 'advisor'
                   ? 'bg-accent-solid text-white shadow-xs'
                   : 'text-muted hover:text-ink'
