@@ -11,7 +11,11 @@
 .workspace-controls button[aria-pressed=true] { background:var(--bg-elevated); color:var(--brand-accent); }
 .workspace-controls .mobile-view { display:none; }
 .workspace-panels { display:flex; flex:1; min-height:0; overflow:hidden; }
-.workspace-panels > aside { width:var(--explorer-width,260px); flex-shrink:0; max-height:none; min-height:0; }
+.workspace-panels > aside { width:var(--explorer-width,260px); flex-shrink:0; max-height:none; min-height:0; content-visibility:auto; contain-intrinsic-size:auto 260px auto 600px; }
+@supports not (content-visibility: auto) {
+  .workspace-panels > aside { contain: layout style paint; }
+}
+dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
 .workspace-panels > aside:last-child { width:var(--inspector-width,320px); }
 .workspace-panels[data-explorer=false] > aside:first-child,.workspace-panels[data-inspector=false] > aside:last-child { display:none; }
 .panel-resizer { width:5px; flex-shrink:0; cursor:col-resize; touch-action:none; background:var(--bg-canvas); border:0; }

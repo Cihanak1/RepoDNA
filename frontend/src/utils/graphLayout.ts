@@ -215,40 +215,78 @@ export function collapseByDirectory(
   };
 }
 
-export function buildFlowElements(
+export interface BaseGraphLayout {
+  targetFiles: FileNode[];
+  targetEdges: DependencyEdge[];
+  positions: Map<string, { x: number; y: number }>;
+  clusterRepMap: Map<string, string>;
+  fileToClusterMap: Map<string, string>;
+}
+
+export function computeBaseGraphLayout(
   files: FileNode[],
   edges: DependencyEdge[],
   layoutMode: LayoutMode,
+  densityMode: GraphDensityMode = 'balanced',
+  groupingMode: GraphGroupingMode = 'files'
+): BaseGraphLayout {
+  let targetFiles = files;
+  let targetEdges = edges;
+  let clusterRepMap = new Map<string, string>();
+  const fileToClusterMap = new Map<string, string>();
+
+  if (groupingMode === 'directories') {
+    const collapsed = collapseByDirectory(files, edges, null);
+    targetFiles = collapsed.clusterFiles;
+    targetEdges = collapsed.clusterEdges;
+    clusterRepMap = collapsed.clusterRepMap;
+    for (const f of files) {
+      const dir = f.directory || '(root)';
+      fileToClusterMap.set(f.id, `dir:${dir}`);
+    }
+  }
+
+  const positions = computeNodePositions(targetFiles, targetEdges, layoutMode, densityMode);
+  return { targetFiles, targetEdges, positions, clusterRepMap, fileToClusterMap };
+}
+
+export function applySelectionToLayout(
+  baseLayout: BaseGraphLayout,
   selectedFileId: string | null,
   neighborIds: Set<string>,
   highlightCycles: boolean,
   densityMode: GraphDensityMode = 'balanced',
   groupingMode: GraphGroupingMode = 'files'
-): { nodes: Node<ModuleNodeData>[]; edges: Edge[]; clusterRepMap: Map<string, string> } {
-  let targetFiles = files;
-  let targetEdges = edges;
-  let effectiveSelectedId = selectedFileId;
-  let clusterRepMap = new Map<string, string>();
+): {
+  nodes: Node<ModuleNodeData>[];
+  edges: Edge[];
+  clusterRepMap: Map<string, string>;
+  totalAvailableEdges: number;
+  edgesTruncatedInCompact: boolean;
+} {
+  const { targetFiles, positions, clusterRepMap, fileToClusterMap } = baseLayout;
+  const totalAvailableEdges = baseLayout.targetEdges.length;
 
-  if (groupingMode === 'directories') {
-    const collapsed = collapseByDirectory(files, edges, selectedFileId);
-    targetFiles = collapsed.clusterFiles;
-    targetEdges = collapsed.clusterEdges;
-    clusterRepMap = collapsed.clusterRepMap;
-    effectiveSelectedId = collapsed.activeClusterId;
-  }
+  const effectiveSelectedId =
+    groupingMode === 'directories'
+      ? selectedFileId
+        ? fileToClusterMap.get(selectedFileId) ?? null
+        : null
+      : selectedFileId;
+
+  let visibleEdges = baseLayout.targetEdges;
+  let edgesTruncatedInCompact = false;
 
   // In compact density mode on large graphs (>40 nodes), prioritize cycle and focused edges
   if (densityMode === 'compact' && targetFiles.length > 40) {
-    targetEdges = targetEdges.filter(
+    visibleEdges = visibleEdges.filter(
       (e) =>
         e.in_cycle ||
         e.source === effectiveSelectedId ||
         e.target === effectiveSelectedId
     );
+    edgesTruncatedInCompact = visibleEdges.length < totalAvailableEdges;
   }
-
-  const positions = computeNodePositions(targetFiles, targetEdges, layoutMode, densityMode);
 
   const flowNodes: Node<ModuleNodeData>[] = targetFiles.map((file) => {
     const pos = positions.get(file.id) ?? { x: 0, y: 0 };
@@ -260,7 +298,16 @@ export function buildFlowElements(
       height: 100,
       selected: file.id === effectiveSelectedId,
       ariaLabel: `${file.name}, ${file.language}, ${file.support_level}${file.in_cycle ? ', cycle participant' : ''}`,
-      style: { opacity: effectiveSelectedId && file.id !== effectiveSelectedId && !neighborIds.has(file.id) && !file.in_cycle && groupingMode === 'files' ? 0.92 : 1 },
+      style: {
+        opacity:
+          effectiveSelectedId &&
+          file.id !== effectiveSelectedId &&
+          !neighborIds.has(file.id) &&
+          !file.in_cycle &&
+          groupingMode === 'files'
+            ? 0.92
+            : 1,
+      },
       position: pos,
       data: {
         file,
@@ -273,9 +320,9 @@ export function buildFlowElements(
     };
   });
 
-  const showEdgeLabels = densityMode !== 'compact' && targetEdges.length <= 80;
+  const showEdgeLabels = densityMode !== 'compact' && visibleEdges.length <= 80;
 
-  const flowEdges: Edge[] = targetEdges.map((edge) => {
+  const flowEdges: Edge[] = visibleEdges.map((edge) => {
     const isCycleEdge = edge.in_cycle && highlightCycles;
     const isFocusedEdge =
       effectiveSelectedId !== null &&
@@ -301,10 +348,7 @@ export function buildFlowElements(
       style: {
         stroke: strokeColor,
         strokeWidth: isCycleEdge ? 2.5 : isFocusedEdge ? 2.2 : 1.4,
-        opacity:
-          effectiveSelectedId && !isFocusedEdge && !isCycleEdge
-            ? 0.35
-            : 0.92,
+        opacity: effectiveSelectedId && !isFocusedEdge && !isCycleEdge ? 0.35 : 0.92,
       },
       markerEnd: {
         type: MarkerType.ArrowClosed,
@@ -315,7 +359,35 @@ export function buildFlowElements(
     };
   });
 
-  return { nodes: flowNodes, edges: flowEdges, clusterRepMap };
+  return {
+    nodes: flowNodes,
+    edges: flowEdges,
+    clusterRepMap,
+    totalAvailableEdges,
+    edgesTruncatedInCompact,
+  };
+}
+
+export function buildFlowElements(
+  files: FileNode[],
+  edges: DependencyEdge[],
+  layoutMode: LayoutMode,
+  selectedFileId: string | null,
+  neighborIds: Set<string>,
+  highlightCycles: boolean,
+  densityMode: GraphDensityMode = 'balanced',
+  groupingMode: GraphGroupingMode = 'files'
+): { nodes: Node<ModuleNodeData>[]; edges: Edge[]; clusterRepMap: Map<string, string> } {
+  const baseLayout = computeBaseGraphLayout(files, edges, layoutMode, densityMode, groupingMode);
+  const { nodes, edges: flowEdges, clusterRepMap } = applySelectionToLayout(
+    baseLayout,
+    selectedFileId,
+    neighborIds,
+    highlightCycles,
+    densityMode,
+    groupingMode
+  );
+  return { nodes, edges: flowEdges, clusterRepMap };
 }
 
 function computeNodePositions(

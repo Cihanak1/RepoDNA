@@ -4,7 +4,14 @@ import i18n from '../i18n';
 import { SummaryStrip } from '../components/SummaryStrip';
 import { HeaderBar } from '../components/HeaderBar';
 import * as apiClient from '../api/client';
-import type { AnalysisResult, CacheStatsReport, PerformanceMetrics } from '../types/repodna';
+import { applySelectionToLayout, computeBaseGraphLayout } from '../utils/graphLayout';
+import type {
+  AnalysisResult,
+  CacheStatsReport,
+  DependencyEdge,
+  FileNode,
+  PerformanceMetrics,
+} from '../types/repodna';
 
 function buildPerformanceMetrics(overrides: Partial<PerformanceMetrics>): PerformanceMetrics {
   return {
@@ -342,5 +349,54 @@ describe('Performance Engine Workstation UI', () => {
     await waitFor(() => {
       expect(screen.getByTestId('cache-clear-status')).toHaveTextContent('Failed to clear cache.');
     });
+  });
+
+  it('reuses base graph geometry across selection changes and discloses compact edge truncation', () => {
+    const files: FileNode[] = Array.from({ length: 45 }, (_, idx) => ({
+      id: `src/mod_${idx}.py`,
+      name: `mod_${idx}.py`,
+      directory: 'src',
+      extension: '.py',
+      language: 'Python',
+      support_level: 'full_ast',
+      size_bytes: 500,
+      lines_total: 20,
+      lines_code: 15,
+      lines_comment: 2,
+      lines_blank: 3,
+      imports_internal: idx > 0 ? [`src/mod_${idx - 1}.py`] : [],
+      imported_by: idx < 44 ? [`src/mod_${idx + 1}.py`] : [],
+      imports_external: [],
+      unresolved_imports: [],
+      symbols: [],
+      fan_in: idx < 44 ? 1 : 0,
+      fan_out: idx > 0 ? 1 : 0,
+      instability: 0.5,
+      in_cycle: false,
+      cycle_ids: [],
+      is_orphan: false,
+      is_hub: false,
+      git_commits: 1,
+      secret_warnings: [],
+    }));
+    const edges: DependencyEdge[] = Array.from({ length: 44 }, (_, idx) => ({
+      id: `src/mod_${idx + 1}.py->src/mod_${idx}.py`,
+      source: `src/mod_${idx + 1}.py`,
+      target: `src/mod_${idx}.py`,
+      import_names: ['fn'],
+      line: 1,
+      in_cycle: false,
+    }));
+
+    const base = computeBaseGraphLayout(files, edges, 'layered', 'compact', 'files');
+    const viewA = applySelectionToLayout(base, 'src/mod_5.py', new Set(['src/mod_4.py', 'src/mod_6.py']), true, 'compact', 'files');
+    const viewB = applySelectionToLayout(base, 'src/mod_20.py', new Set(['src/mod_19.py', 'src/mod_21.py']), true, 'compact', 'files');
+
+    // Node geometry remains identical across selections without recomputing positions
+    expect(viewA.nodes.map((n) => n.position)).toEqual(viewB.nodes.map((n) => n.position));
+    expect(viewA.edgesTruncatedInCompact).toBe(true);
+    expect(viewA.totalAvailableEdges).toBe(44);
+    expect(viewA.edges.length).toBe(2);
+    expect(viewB.edges.length).toBe(2);
   });
 });

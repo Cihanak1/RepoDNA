@@ -27,7 +27,8 @@ import {
 import type { DependencyEdge, FileNode } from '../types/repodna';
 import type { WorkstationMode } from '../utils/preferences';
 import {
-  buildFlowElements,
+  applySelectionToLayout,
+  computeBaseGraphLayout,
   type GraphDensityMode,
   type GraphGroupingMode,
   type LayoutMode,
@@ -159,18 +160,26 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
     positions: Record<string, { x: number; y: number }>;
   }>({ scope: positionScope, positions: {} });
 
-  const { nodes, edges: flowEdges, clusterRepMap } = useMemo(() => {
-    return buildFlowElements(
-      files,
-      edges,
-      layoutMode,
+  const baseLayout = useMemo(() => {
+    return computeBaseGraphLayout(files, edges, layoutMode, densityMode, groupingMode);
+  }, [files, edges, layoutMode, densityMode, groupingMode]);
+
+  const {
+    nodes,
+    edges: flowEdges,
+    clusterRepMap,
+    totalAvailableEdges,
+    edgesTruncatedInCompact,
+  } = useMemo(() => {
+    return applySelectionToLayout(
+      baseLayout,
       selectedFileId,
       neighborIds,
       highlightCycles,
       densityMode,
       groupingMode
     );
-  }, [files, edges, layoutMode, selectedFileId, neighborIds, highlightCycles, densityMode, groupingMode]);
+  }, [baseLayout, selectedFileId, neighborIds, highlightCycles, densityMode, groupingMode]);
 
   const displayNodes = useMemo(() => {
     if (manualPositions.scope !== positionScope) return nodes;
@@ -433,21 +442,34 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             {t('graph.legendDirection')}
           </span>
         </div>
-        <div>
-          {i18n.language.startsWith('tr') ? (
-            <>
-              Gösterilen <strong data-testid="graph-visible-nodes-count">{nodes.length}</strong>{' '}
-              {groupingMode === 'directories' ? 'paket kümesi' : 'modül'} ve{' '}
-              <strong data-testid="graph-visible-edges-count">{flowEdges.length}</strong> yönlü bağlantı
-            </>
-          ) : (
-            <>
-              Showing <strong data-testid="graph-visible-nodes-count">{nodes.length}</strong>{' '}
-              {groupingMode === 'directories' ? 'package clusters' : 'modules'} and{' '}
-              <strong data-testid="graph-visible-edges-count">{flowEdges.length}</strong> directed
-              dependency edges
-            </>
+        <div className="flex items-center gap-2">
+          {edgesTruncatedInCompact && (
+            <span
+              data-testid="graph-compact-edges-disclosure"
+              className="px-1.5 py-0.5 rounded bg-warning/15 text-warning font-mono text-[10px]"
+            >
+              {t('performance.visibleEdgesDisclosure', {
+                visible: flowEdges.length,
+                total: totalAvailableEdges,
+              })}
+            </span>
           )}
+          <div>
+            {i18n.language.startsWith('tr') ? (
+              <>
+                Gösterilen <strong data-testid="graph-visible-nodes-count">{nodes.length}</strong>{' '}
+                {groupingMode === 'directories' ? 'paket kümesi' : 'modül'} ve{' '}
+                <strong data-testid="graph-visible-edges-count">{flowEdges.length}</strong> yönlü bağlantı
+              </>
+            ) : (
+              <>
+                Showing <strong data-testid="graph-visible-nodes-count">{nodes.length}</strong>{' '}
+                {groupingMode === 'directories' ? 'package clusters' : 'modules'} and{' '}
+                <strong data-testid="graph-visible-edges-count">{flowEdges.length}</strong> directed
+                dependency edges
+              </>
+            )}
+          </div>
         </div>
       </footer>
     </div>
