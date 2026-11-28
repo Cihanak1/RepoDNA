@@ -12,16 +12,42 @@ Built for AI coding agents, software architects, and engineering teams, RepoDNA 
 
 ---
 
-## Architecture Refactoring Advisor (v0.7.0 Final Product Release)
+## Performance Engine (v0.8.0 Release)
 
-RepoDNA v0.7.0 marks the completion of the RepoDNA platform, introducing the **Architecture Refactoring Advisor** — a deterministic, graph-theoretic advisory engine that transforms structural findings into actionable, prioritized architectural refactoring blueprints:
+RepoDNA v0.8.0 introduces a local-first, zero-execution **Performance Engine** built on Python stdlib SQLite WAL caching, content-addressable incremental analysis, bounded parallelism, and $O(1)$ cross-reference indexing:
+
+| Advanced Workstation Performance Telemetry (1440px) | Guardrails & Persistent Cache Controls | Turkish Localization (`TR`) |
+| :---: | :---: | :---: |
+| ![Performance Diagnostics](./docs/design/after/perf-advanced-1440.png) | ![Cache Settings Modal](./docs/design/after/perf-settings-dialog-1440.png) | ![Turkish Performance Telemetry](./docs/design/after/perf-turkish-1440.png) |
+
+### Performance Engine Core Capabilities
+- **Persistent SQLite WAL Artifact Cache**: Stores content-addressable Layer-1A (AST file parse), Layer-1B (deep `SymbolIndexer` extraction), and Layer-2 (repository snapshot) artifacts outside analyzed repositories (`REPODNA_CACHE_DIR` overridable), using pure JSON + `zlib` + SHA-256 verification (zero `pickle`), 512 MB LRU quota eviction, and automatic corruption recovery.
+- **Incremental Analysis with Conservative Fallback**: Computes content SHA-256 manifest deltas and transitive reverse-dependency closures so unchanged files are reused safely; automatically falls back to full analysis with explicit `FallbackReason` telemetry on resolver config changes (`tsconfig.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`), limit changes, or parser upgrades.
+- **Algorithmic Hot-Path Optimization**: Eliminates $O(R \times F)$ specifier scans in `SymbolIndexer` (~452× faster reference resolution on `colinhacks/zod`), introduces integer-indexed Tarjan SCC / Johnson cycle graph structures, and separates React Flow layout geometry from selection state in the Web UI.
+- **Verified 7-Repository Speedups** (v0.7.0 → v0.8.0 on real repositories; full methodology in [`docs/performance/BENCHMARKS.md`](./docs/performance/BENCHMARKS.md)):
+
+| Repository | Files / LOC | v0.7.0 E2E | v0.8.0 Cold E2E (`--no-cache`) | v0.8.0 Warm E2E | Warm Speedup | Incremental Leaf Edit |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`colinhacks/zod`** (TS) | 641 / 124,857 | `42.80 s` | **`3.14 s`** (13.64×) | **`1.14 s`** | **37.47×** | **`351.7 ms`** |
+| **`expressjs/express`** (JS) | 194 / 20,640 | `3.36 s` | **`0.79 s`** (4.24×) | **`0.31 s`** | **10.79×** | **`114.0 ms`** |
+| **`BurntSushi/ripgrep`** (Rust) | 221 / 59,537 | `2.95 s` | **`1.17 s`** (2.52×) | **`0.31 s`** | **9.46×** | **`132.2 ms`** |
+| **`RepoDNA`** (Python/TS) | 214 / 45,500+ | `3.05 s` | **`1.44 s`** (2.12×) | **`0.39 s`** | **7.79×** | **`132.1 ms`** |
+| **`go-chi/chi`** (Go) | 110 / 10,977 | `1.34 s` | **`0.46 s`** (2.90×) | **`0.18 s`** | **7.39×** | **`69.1 ms`** |
+| **`psf/requests`** (Python) | 123 / 14,660 | `1.01 s` | **`0.53 s`** (1.92×) | **`0.21 s`** | **4.72×** | **`73.4 ms`** |
+| **`pallets/flask`** (Python) | 225 / 25,359 | `1.52 s` | **`0.74 s`** (2.06×) | **`0.34 s`** | **4.48×** | **`125.3 ms`** |
+
+---
+
+## Architecture Refactoring Advisor (v0.7.0 Release)
+
+RepoDNA v0.7.0 introduces the **Architecture Refactoring Advisor** — a deterministic, graph-theoretic advisory engine that transforms structural findings into actionable, prioritized architectural refactoring blueprints:
 
 | Refactoring Advisor Overview & Executive KPI Strip | Cross-Navigation to Dependency Graph |
 | :---: | :---: |
 | ![Advisor Overview](./docs/design/after/advisor-overview.png) | ![Cross Navigation Graph](./docs/design/after/advisor-cross-navigation-graph.png) |
 
 ### Refactoring Advisor Core Pillars
-- **Zero Hallucination & Zero LLM Dependency**: All recommendations are computed deterministically using Tarjan SCCs, Johnson cycle enumeration, efferent coupling ($C_e$), instability ($I$), architectural layer hierarchies, and hub centrality.
+- **Deterministic & Evidence-Based (No LLM Dependency)**: All recommendations are computed deterministically using Tarjan SCCs, Johnson cycle enumeration, efferent coupling ($C_e$), instability ($I$), architectural layer hierarchies, and hub centrality.
 - **Cycle Breaking Optimization**: For circular dependencies, mathematically selects the candidate edge to break that minimizes symbol dependency weight while maximizing the instability reduction delta.
 - **Architectural Boundary Enforcement**: Detects layer boundary inversions (e.g. Domain directly importing Presentation/API tiers) and god file architectural hubs ($\ge 14$ connections or $\ge 300$ non-comment LOC).
 - **Workstation Cross-Navigation**: Jump directly from any refactoring recommendation card into the live 3-Pane Architecture Studio graph (`Inspect in Graph`), or copy prompt-ready instructions for AI agents (`Copy Prompt`).
@@ -60,7 +86,7 @@ RepoDNA v0.5.0 introduces the **Repository Brain** — a zero-execution, evidenc
 
 ### 1. Smart Context Retrieval (`repodna search`)
 - **Deterministic Multi-Factor Scoring**: Evaluates query intent, exact symbol matching, identifier tokenization (camelCase, PascalCase, snake_case), semantic synonyms (`auth` ↔ `authentication`/`token`, `database` ↔ `storage`/`sql`), and graph coupling (architectural hubs and cycle risk).
-- **Anti-Hallucination & Misleading Comments Guard**: Distinguishes authentic AST code symbols from comments/docstrings; demotes misleading comments with transparent score explanations.
+- **Comment-Noise & Evidence Guard**: Distinguishes authentic AST code symbols from comments/docstrings; demotes misleading comments with transparent score explanations.
 - **Explainable Relevance Tiers**: Groups matches into `HIGH`, `MEDIUM`, and `LOW` tiers with agent-readable match rationales.
 
 ### 2. Deep Symbol Intelligence & Cross-Module Tracing (`repodna symbols`)
@@ -118,8 +144,8 @@ RepoDNA v0.5.0 has been rigorously benchmarked against independent real-world pr
 | **Context Budget Compliance**| 489 / 500 tokens | 479 / 500 tokens |
 
 ### Known Limitations & Performance Boundaries
-- **Large TypeScript Repositories**: Repositories with over 100,000 LOC and 50,000+ cross-references (such as `colinhacks/zod`) require ~198 seconds for complete cold-start AST symbol extraction and internal reference resolution. An $O(1)$ set-lookup optimization was introduced in v0.5.0; incremental indexing and background indexing workers are slated for subsequent releases.
-- **Dynamic Invocations**: Reflective, dynamic `eval()`, or computed calls remain classified as `UNRESOLVED` to preserve zero-hallucination guarantees.
+- **Large Repositories & Cold First-Run**: Cold end-to-end indexing of `colinhacks/zod` (641 files, 124,857 LOC, 55,287 cross-references) completes in **3.14 s** in v0.8.0 (down from `42.80 s` in v0.7.0 and `198.38 s` in v0.5.0), and warm cached re-scans complete in **1.14 s**. See [`docs/performance/BENCHMARKS.md`](./docs/performance/BENCHMARKS.md) and [`docs/performance/ARCHITECTURE.md`](./docs/performance/ARCHITECTURE.md) for full methodology and multi-repository metrics.
+- **Dynamic Invocations**: Reflective, dynamic `eval()`, or computed calls remain classified as `UNRESOLVED` so static uncertainty is always disclosed explicitly.
 - **Static Analysis Only**: RepoDNA does not run package managers, scripts, or build steps.
 
 ---
@@ -260,7 +286,7 @@ RepoDNA/
    - **Partial Static Support (`partial_static`)**: C/C++ (`.c`, `.h`, `.cpp`, `.hpp`), Java (`.java`), Kotlin (`.kt`), and C# (`.cs`). Reported separately under `partial_static_languages_detected` (`static using/include scan only; no AST symbol or namespace-to-file graph resolution`) and excluded from `ARCH-005` orphan deductions.
    - **Full Transparency (`unsupported`)**: Files in other languages (`.rb`, `.php`, `.swift`, `.sql`, `.yaml`, `.md`, etc.) are counted in LOC and language distribution and explicitly listed under **Unsupported Languages** in the Transparency Report. Dynamic imports (`__import__`, `import(expr)`) and unresolved relative paths are explicitly reported with line numbers.
 3. **Explainable, Rule-Based Architecture Health Rubric**:
-   - Zero hallucinated AI scores. For repositories with sufficient `full_ast` dependency coverage ($\ge 50\%$ of total LOC), the rubric starts at `100.0` points (`status="evaluated"`) and reports an explicit `confidence` level (`high` when $\ge 80\%$ AST LOC, `medium` when $50\%\text{–}79.9\%$ AST LOC) separated by both **LOC coverage** (`ast_loc_coverage_pct`) and **file coverage** (`ast_file_coverage_pct`).
+   - Deterministic, evidence-backed scoring with no LLM guesswork. For repositories with sufficient `full_ast` dependency coverage ($\ge 50\%$ of total LOC), the rubric starts at `100.0` points (`status="evaluated"`) and reports an explicit `confidence` level (`high` when $\ge 80\%$ AST LOC, `medium` when $50\%\text{–}79.9\%$ AST LOC) separated by both **LOC coverage** (`ast_loc_coverage_pct`) and **file coverage** (`ast_file_coverage_pct`).
    - When `full_ast` coverage is below $50\%$ of total LOC (e.g., `partial_static` C#/Java/C++ dominant repositories where AST namespace-to-file graph edges are not constructed), RepoDNA sets `dependency_graph_evaluated=false`, `status="insufficient_dependency_coverage"`, `overall_score=null`, `grade="N/A"`, and `confidence="low"` (`Not evaluated — Insufficient dependency coverage`), marking graph-dependent rules (`ARCH-001`, `ARCH-002`, `ARCH-003`, `ARCH-005`) as `Not evaluated` under `unverified_rules` while still evaluating complexity (`ARCH-004`), directory depth (`ARCH-006`), and secret hygiene (`SEC-001`). For empty repositories (`0` files), RepoDNA reports `status="insufficient_data"`.
    - Evaluates deterministic engineering rules with explicit mathematical formulas, thresholds, evidence, and remediation:
      - `ARCH-001`: **Circular Dependency Violations (ADP)** — Tarjan SCC (`scc_count`) & Johnson blocked-set elementary cycle enumeration (`cycle_count`, bounded by `max_cycles=25` per SCC, `max_total_cycles=100`, `25,000` operations, and `0.75s` timeout per SCC with `cycles_truncated` disclosure). `deduction = min(30.0, 6.0 * cycle_count + 1.2 * nodes_in_cycles)`.
@@ -340,8 +366,14 @@ Open `http://127.0.0.1:5173` in your browser.
 RepoDNA's core analysis engine runs independently of the web UI via `python -m repodna.cli.main`:
 
 ```bash
-# Analyze a local directory and print an executive summary table
+# Analyze a local directory (auto incremental + persistent SQLite WAL cache)
 repodna analyze .
+repodna analyze . --mode full --no-cache --workers 4
+
+# Inspect or clear persistent cache & run performance diagnostics report
+repodna cache stats
+repodna cache clear
+repodna performance report . --format json
 
 # Architecture Refactoring Advisor recommendations
 repodna advisor .
@@ -567,7 +599,7 @@ Measured on **Windows 11 (Python 3.12.10, Tree-sitter 0.25.2, Microsoft Edge Hea
 ### Backend Verification
 
 ```bash
-# Run pytest unit & integration suite (113 tests)
+# Run pytest unit, integration, differential & security suite
 python -m pytest -v
 
 # Run Ruff linter
@@ -585,7 +617,10 @@ cd frontend
 # Run TypeScript compiler typecheck
 npm run typecheck
 
-# Run Vitest unit tests (19 tests)
+# Run ESLint
+npm run lint
+
+# Run Vitest unit tests
 npm test
 
 # Build production bundle
