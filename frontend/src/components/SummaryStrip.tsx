@@ -9,6 +9,7 @@ import {
   Network,
   RefreshCcw,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import type { AnalysisResult } from '../types/repodna';
 import type { WorkstationMode } from '../utils/preferences';
@@ -125,7 +126,7 @@ export const SummaryStrip: React.FC<SummaryStripProps> = ({
 
       {/* 2. Files & Code Volume */}
       <div className="flex items-center justify-between p-2 rounded-lg bg-panel border border-line">
-        <div>
+        <div className="min-w-0">
           <div className="text-[11px] tracking-wide text-muted font-semibold">
             {t('summary.codeVolume')}
           </div>
@@ -133,6 +134,16 @@ export const SummaryStrip: React.FC<SummaryStripProps> = ({
             <span data-testid="summary-total-files">{result.total_files.toLocaleString()}</span> {t('summary.files')} &bull;{' '}
             <span className="text-accent">{result.total_lines_code.toLocaleString()}</span> LOC
           </div>
+          {result.performance && (
+            <div className="text-[11px] text-muted mt-0.5 font-mono truncate" data-testid="summary-perf-pill">
+              {result.performance.analysis_mode_executed === 'warm_snapshot'
+                ? t('performance.modeWarm')
+                : result.performance.analysis_mode_executed === 'incremental'
+                ? t('performance.modeInc')
+                : t('performance.modeFullBadge')}{' '}
+              &bull; {result.duration_ms} ms
+            </div>
+          )}
         </div>
         <FileStack className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
       </div>
@@ -307,6 +318,59 @@ export const SummaryStrip: React.FC<SummaryStripProps> = ({
             </div>
             <GitCommitHorizontal className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
           </div>
+
+          {/* Performance Engine Diagnostics (Advanced Mode) */}
+          {result.performance && (
+            <div
+              data-testid="summary-performance-diagnostics"
+              className="flex items-center justify-between p-2 rounded-lg bg-panel border border-line"
+            >
+              <div className="min-w-0">
+                <div className="text-[11px] tracking-wide text-muted font-semibold flex items-center gap-1.5">
+                  <span>{t('performance.engineLabel')}</span>
+                  <span
+                    data-testid="perf-cache-status-badge"
+                    className={`px-1.5 py-0.2 rounded text-[10px] font-bold uppercase ${
+                      result.performance.cache_status === 'hit'
+                        ? 'bg-success/15 text-success'
+                        : result.performance.cache_status === 'partial'
+                        ? 'bg-accent/15 text-accent'
+                        : result.performance.cache_status === 'bypassed'
+                        ? 'bg-warning/15 text-warning'
+                        : 'bg-raised text-muted'
+                    }`}
+                  >
+                    {result.performance.cache_status === 'hit'
+                      ? t('performance.cacheHit')
+                      : result.performance.cache_status === 'partial'
+                      ? t('performance.cachePartial')
+                      : result.performance.cache_status === 'bypassed'
+                      ? t('performance.cacheBypassed')
+                      : result.performance.cache_status === 'recovered'
+                      ? t('performance.cacheRecovered')
+                      : t('performance.cacheMiss')}
+                  </span>
+                </div>
+                <div className="text-xs font-bold text-ink mt-0.5 font-mono truncate">
+                  {t('performance.reusedShort', {
+                    reused: result.performance.reused_files,
+                    reparsed: result.performance.reparsed_files,
+                  })}{' '}
+                  &bull; {t('performance.workersShort', { count: result.performance.workers_used })}
+                </div>
+                {result.performance.fallback_reason && (
+                  <div
+                    data-testid="perf-fallback-reason"
+                    className="text-[10px] text-warning truncate mt-0.5"
+                    title={result.performance.fallback_detail ?? result.performance.fallback_reason}
+                  >
+                    {t('performance.fallbackPrefix')} {result.performance.fallback_reason}
+                  </div>
+                )}
+              </div>
+              <Zap className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+            </div>
+          )}
         </>
       )}
     </section>

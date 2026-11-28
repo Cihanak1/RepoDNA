@@ -507,5 +507,33 @@
     "compareCommits": "Compare Architecture",
     "shallowWarning": "Shallow repository detected. History depth may be limited.",
     "extractingSnapshot": "Extracting historical architecture snapshot..."
+  },
+  "performance": {
+    "sectionTitle": "Performance Engine & Cache",
+    "modeLabel": "Analysis Mode",
+    "modeAuto": "Auto (Incremental)",
+    "modeIncremental": "Incremental",
+    "modeFull": "Full Re-parse",
+    "useCacheLabel": "Persistent SQLite Cache",
+    "workersLabel": "Worker Cap (blank = Auto)",
+    "cacheStatsTitle": "Persistent Cache Storage",
+    "cacheEmpty": "Cache empty",
+    "clearCacheBtn": "Clear Cache",
+    "clearingCache": "Clearing…",
+    "cacheCleared": "Cache cleared ({{count}} entries removed).",
+    "cacheClearFailed": "Failed to clear cache.",
+    "engineLabel": "Performance Engine",
+    "modeWarm": "Warm Cache",
+    "modeInc": "Incremental",
+    "modeFullBadge": "Full Scan",
+    "reusedShort": "{{reused}} reused / {{reparsed}} parsed",
+    "cacheHit": "Cache Hit",
+    "cachePartial": "Partial Hit",
+    "cacheMiss": "Cold Miss",
+    "cacheBypassed": "Bypassed",
+    "cacheRecovered": "Recovered",
+    "fallbackPrefix": "Fallback:",
+    "workersShort": "{{count}}w",
+    "visibleEdgesDisclosure": "Showing {{visible}} / {{total}} edges (compact)"
   }
 }

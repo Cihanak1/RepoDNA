@@ -22,8 +22,15 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { getExportUrl } from '../api/client';
-import type { AnalysisResult, ScanLimits, ScanProgress, SourceType } from '../types/repodna';
+import { clearPerformanceCache, fetchCacheStats, getExportUrl } from '../api/client';
+import type {
+  AnalysisMode,
+  AnalysisResult,
+  CacheStatsReport,
+  ScanLimits,
+  ScanProgress,
+  SourceType,
+} from '../types/repodna';
 import { savePreference, type WorkstationMode } from '../utils/preferences';
 import { APP_VERSION } from '../version';
 
@@ -36,6 +43,12 @@ interface HeaderBarProps {
   onBranchInputChange: (val: string) => void;
   limits: ScanLimits;
   onLimitsChange: (limits: ScanLimits) => void;
+  analysisMode?: AnalysisMode;
+  onAnalysisModeChange?: (mode: AnalysisMode) => void;
+  useCache?: boolean;
+  onUseCacheChange?: (enabled: boolean) => void;
+  workers?: number | null;
+  onWorkersChange?: (workers: number | null) => void;
   onTriggerScan: (overrideSource?: SourceType, overrideTarget?: string) => void;
   onOpenFolderBrowser: () => void;
   activeJob: ScanProgress | null;
@@ -77,6 +90,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onBranchInputChange,
   limits,
   onLimitsChange,
+  analysisMode = 'auto',
+  onAnalysisModeChange,
+  useCache = true,
+  onUseCacheChange,
+  workers = null,
+  onWorkersChange,
   onTriggerScan,
   onOpenFolderBrowser,
   activeJob,
@@ -94,6 +113,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const limitsDialogRef = useRef<HTMLDialogElement | null>(null);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [limitsOpen, setLimitsOpen] = useState(false);
+  const [cacheStats, setCacheStats] = useState<CacheStatsReport | null>(null);
+  const [cacheClearing, setCacheClearing] = useState(false);
+  const [cacheMsg, setCacheMsg] = useState<string | null>(null);
   const [renderedScheme, setRenderedScheme] = useState<'light' | 'dark'>('dark');
   const [exportStatusMsg, setExportStatusMsg] = useState<string | null>(null);
 
@@ -224,10 +246,29 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     if (!dialog) return;
     if (limitsOpen && !dialog.open) {
       dialog.showModal();
+      setCacheMsg(null);
+      fetchCacheStats()
+        .then((stats) => setCacheStats(stats))
+        .catch(() => setCacheStats(null));
     } else if (!limitsOpen && dialog.open) {
       dialog.close();
     }
   }, [limitsOpen]);
+
+  const handleClearCache = async () => {
+    setCacheClearing(true);
+    setCacheMsg(null);
+    try {
+      const res = await clearPerformanceCache();
+      setCacheMsg(t('performance.cacheCleared', { count: res.deleted_entries }));
+      const refreshed = await fetchCacheStats();
+      setCacheStats(refreshed);
+    } catch {
+      setCacheMsg(t('performance.cacheClearFailed'));
+    } finally {
+      setCacheClearing(false);
+    }
+  };
 
   useEffect(() => {
     const dialog = limitsDialogRef.current;
@@ -581,6 +622,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </span>
           <button
             type="button"
+            data-testid="toggle-source-controls-btn"
             className="ml-auto text-xs text-accent cursor-pointer"
             aria-expanded={sourceOpen}
             onClick={() => setSourceOpen((v) => !v)}
@@ -694,6 +736,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
           <button
             type="button"
+            data-testid="open-guardrails-btn"
             onClick={() => setLimitsOpen(true)}
             className="px-2.5 py-1.5 rounded-lg bg-panel hover:bg-raised border border-line text-xs font-medium text-muted flex items-center gap-1.5 cursor-pointer"
           >
@@ -805,6 +848,88 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 className="bg-panel border border-line rounded-lg px-2.5 py-1.5 font-mono text-ink"
               />
             </div>
+          </div>
+
+          {/* Performance Engine & Persistent Cache Controls */}
+          <div className="border-t border-line pt-3 space-y-3 text-xs" data-testid="performance-settings-section">
+            <h3 className="text-xs font-bold text-ink m-0">{t('performance.sectionTitle')}</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="perf-analysis-mode" className="font-medium text-muted">
+                  {t('performance.modeLabel')}
+                </label>
+                <select
+                  id="perf-analysis-mode"
+                  data-testid="perf-mode-select"
+                  value={analysisMode}
+                  onChange={(e) => onAnalysisModeChange?.(e.target.value as AnalysisMode)}
+                  className="bg-panel border border-line rounded-lg px-2.5 py-1.5 text-ink cursor-pointer"
+                >
+                  <option value="auto">{t('performance.modeAuto')}</option>
+                  <option value="incremental">{t('performance.modeIncremental')}</option>
+                  <option value="full">{t('performance.modeFull')}</option>
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="perf-workers-input" className="font-medium text-muted">
+                  {t('performance.workersLabel')}
+                </label>
+                <input
+                  id="perf-workers-input"
+                  data-testid="perf-workers-input"
+                  type="number"
+                  min={1}
+                  max={32}
+                  placeholder="Auto"
+                  value={workers ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    onWorkersChange?.(v ? Math.max(1, Math.min(32, Number(v) || 1)) : null);
+                  }}
+                  className="bg-panel border border-line rounded-lg px-2.5 py-1.5 font-mono text-ink"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 cursor-pointer text-ink">
+              <input
+                type="checkbox"
+                data-testid="perf-use-cache-toggle"
+                checked={useCache}
+                onChange={(e) => onUseCacheChange?.(e.target.checked)}
+                className="accent-sky-500 cursor-pointer"
+              />
+              <span>{t('performance.useCacheLabel')}</span>
+            </label>
+
+            <div className="p-2.5 rounded-lg bg-panel border border-line flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-semibold text-muted">{t('performance.cacheStatsTitle')}</div>
+                {cacheStats ? (
+                  <div className="font-mono text-[11px] text-ink mt-0.5" data-testid="cache-stats-summary">
+                    {cacheStats.total_repo_snapshots} snaps &bull; {cacheStats.total_file_artifacts} files &bull;{' '}
+                    {(cacheStats.total_size_bytes / (1024 * 1024)).toFixed(2)} MB ({cacheStats.usage_pct}%)
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-muted mt-0.5">{t('performance.cacheEmpty')}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="clear-cache-btn"
+                disabled={cacheClearing}
+                onClick={() => void handleClearCache()}
+                className="px-2.5 py-1.5 rounded-lg bg-raised hover:bg-danger/15 border border-line text-xs font-medium text-ink hover:text-danger cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                {cacheClearing ? t('performance.clearingCache') : t('performance.clearCacheBtn')}
+              </button>
+            </div>
+            {cacheMsg && (
+              <div role="status" data-testid="cache-clear-status" className="text-[11px] text-accent font-medium">
+                {cacheMsg}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end pt-2 border-t border-line">
