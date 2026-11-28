@@ -14,8 +14,9 @@ def export_analysis_to_json(
 ) -> str:
     """
     Serialize AnalysisResult to formatted JSON.
-    When `deterministic=True`, volatile run metadata (`analysis_id`, `analyzed_at`, `duration_ms`)
-    are normalized so repeated scans of identical repository state yield byte-for-byte identical JSON.
+    When `deterministic=True`, volatile run metadata (`analysis_id`, `analyzed_at`,
+    `duration_ms`, `performance`) are normalized so repeated scans of identical
+    repository state yield byte-for-byte identical JSON across cold, warm, and incremental runs.
     """
     if not deterministic:
         return result.model_dump_json(indent=indent)
@@ -27,6 +28,7 @@ def export_analysis_to_json(
             "analysis_id": "deterministic-export",
             "analyzed_at": datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC),
             "duration_ms": 0,
+            "performance": None,
         }
     )
     return normalized.model_dump_json(indent=indent)
