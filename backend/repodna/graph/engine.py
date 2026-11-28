@@ -1,9 +1,10 @@
-"""Dependency graph engine: Tarjan SCC, elementary cycle finder, fan-in/out, instability & topology metrics."""
+"""Dependency graph engine: Tarjan SCC, integer-indexed Johnson cycle finder, fan-in/out & topology metrics."""
 
 from __future__ import annotations
 
 import time
 from collections import defaultdict, deque
+from dataclasses import dataclass, field
 
 from repodna.schemas.models import (
     CycleGroup,
@@ -13,6 +14,53 @@ from repodna.schemas.models import (
     LanguageSupportLevel,
     SeverityLevel,
 )
+
+
+@dataclass
+class GraphIndex:
+    """Compact integer-indexed adjacency structure for fast SCC partitioning and traversal."""
+
+    nodes: list[str]
+    node_to_idx: dict[str, int]
+    adj_idx: list[list[int]]
+    rev_adj_idx: list[list[int]]
+    scc_by_node: dict[str, int] = field(default_factory=dict)
+
+    @classmethod
+    def build(cls, sorted_nodes: list[str], edge_pairs: list[tuple[str, str]]) -> GraphIndex:
+        n = len(sorted_nodes)
+        node_to_idx = {nid: i for i, nid in enumerate(sorted_nodes)}
+        adj_idx: list[list[int]] = [[] for _ in range(n)]
+        rev_adj_idx: list[list[int]] = [[] for _ in range(n)]
+        for src, dst in edge_pairs:
+            u = node_to_idx.get(src)
+            v = node_to_idx.get(dst)
+            if u is not None and v is not None and u != v:
+                adj_idx[u].append(v)
+                rev_adj_idx[v].append(u)
+        return cls(
+            nodes=sorted_nodes,
+            node_to_idx=node_to_idx,
+            adj_idx=adj_idx,
+            rev_adj_idx=rev_adj_idx,
+        )
+
+    def reverse_closure(self, seeds: set[str]) -> set[str]:
+        """Compute transitive reverse dependents of `seeds` via integer-indexed BFS."""
+        visited_idx: set[int] = set()
+        queue: deque[int] = deque()
+        for s in seeds:
+            idx = self.node_to_idx.get(s)
+            if idx is not None and idx not in visited_idx:
+                visited_idx.add(idx)
+                queue.append(idx)
+        while queue:
+            curr = queue.popleft()
+            for prv in self.rev_adj_idx[curr]:
+                if prv not in visited_idx:
+                    visited_idx.add(prv)
+                    queue.append(prv)
+        return {self.nodes[i] for i in visited_idx}
 
 ENTRYPOINT_FILENAMES = {
     "main.py",
@@ -64,15 +112,18 @@ def build_dependency_graph(
             existing_names.update(names)
             edge_agg[key] = (existing_names, min(existing_line, line))
 
+    sorted_nodes = sorted(node_map.keys())
+    sorted_edge_pairs = sorted(edge_agg.keys())
+    g_index = GraphIndex.build(sorted_nodes, sorted_edge_pairs)
+
     adj: dict[str, list[str]] = defaultdict(list)
     rev_adj: dict[str, list[str]] = defaultdict(list)
-
-    for (src, dst), _ in sorted(edge_agg.items()):
+    for src, dst in sorted_edge_pairs:
         adj[src].append(dst)
         rev_adj[dst].append(src)
 
-    # Find Strongly Connected Components via Tarjan's algorithm
-    sccs = _tarjan_scc(sorted(node_map.keys()), adj)
+    # Find Strongly Connected Components via integer-indexed iterative Tarjan's algorithm
+    sccs = _tarjan_scc_indexed(g_index)
     cyclic_sccs = [comp for comp in sccs if len(comp) > 1]
 
     # Extract deterministic elementary cycles within each non-trivial SCC
@@ -199,8 +250,8 @@ def build_dependency_graph(
         else:
             f.is_orphan = False
 
-    # Connected components (weakly connected among all nodes)
-    components = _count_weak_components(sorted(node_map.keys()), adj, rev_adj)
+    # Connected components (weakly connected among all nodes) via integer-indexed BFS
+    components = _count_weak_components_indexed(g_index)
     n_nodes = len(files)
     n_edges = len(edges)
     density = round(n_edges / (n_nodes * (n_nodes - 1)), 4) if n_nodes > 1 else 0.0
@@ -224,6 +275,96 @@ def build_dependency_graph(
         graph_density=density,
     )
     return edges, cycles, metrics
+
+
+def _tarjan_scc_indexed(g_index: GraphIndex) -> list[list[str]]:
+    """Integer-indexed iterative Tarjan SCC (O(V + E), zero string dict lookups in hot loop)."""
+    n = len(g_index.nodes)
+    adj_idx = g_index.adj_idx
+    nodes = g_index.nodes
+
+    index_counter = 0
+    indices = [-1] * n
+    lowlink = [0] * n
+    on_stack = [False] * n
+    tarjan_stack: list[int] = []
+    sccs: list[list[str]] = []
+
+    for start in range(n):
+        if indices[start] != -1:
+            continue
+
+        call_stack: list[tuple[int, int]] = [(start, 0)]
+        indices[start] = lowlink[start] = index_counter
+        index_counter += 1
+        tarjan_stack.append(start)
+        on_stack[start] = True
+
+        while call_stack:
+            u, n_idx = call_stack[-1]
+            neighbors = adj_idx[u]
+            if n_idx < len(neighbors):
+                v = neighbors[n_idx]
+                call_stack[-1] = (u, n_idx + 1)
+                if indices[v] == -1:
+                    indices[v] = lowlink[v] = index_counter
+                    index_counter += 1
+                    tarjan_stack.append(v)
+                    on_stack[v] = True
+                    call_stack.append((v, 0))
+                elif on_stack[v]:
+                    if indices[v] < lowlink[u]:
+                        lowlink[u] = indices[v]
+            else:
+                call_stack.pop()
+                if call_stack:
+                    parent = call_stack[-1][0]
+                    if lowlink[u] < lowlink[parent]:
+                        lowlink[parent] = lowlink[u]
+
+                if lowlink[u] == indices[u]:
+                    comp_ids: list[int] = []
+                    while True:
+                        w = tarjan_stack.pop()
+                        on_stack[w] = False
+                        comp_ids.append(w)
+                        if w == u:
+                            break
+                    comp_ids.sort()
+                    scc_idx = len(sccs)
+                    comp_names = [nodes[i] for i in comp_ids]
+                    for name in comp_names:
+                        g_index.scc_by_node[name] = scc_idx
+                    sccs.append(comp_names)
+
+    return sccs
+
+
+def _count_weak_components_indexed(g_index: GraphIndex) -> int:
+    """Integer-indexed BFS for weakly connected components (O(V + E))."""
+    n = len(g_index.nodes)
+    visited = [False] * n
+    adj_idx = g_index.adj_idx
+    rev_adj_idx = g_index.rev_adj_idx
+    count = 0
+
+    for start in range(n):
+        if visited[start]:
+            continue
+        count += 1
+        visited[start] = True
+        queue: deque[int] = deque([start])
+        while queue:
+            curr = queue.popleft()
+            for nxt in adj_idx[curr]:
+                if not visited[nxt]:
+                    visited[nxt] = True
+                    queue.append(nxt)
+            for prv in rev_adj_idx[curr]:
+                if not visited[prv]:
+                    visited[prv] = True
+                    queue.append(prv)
+    return count
 
 
 def _tarjan_scc(nodes: list[str], adj: dict[str, list[str]]) -> list[list[str]]:
@@ -287,54 +428,61 @@ def _extract_cycles_in_scc(
     timeout_sec: float = 0.75,
 ) -> tuple[list[list[str]], str | None]:
     """
-    Find canonical elementary cycles within an SCC using Johnson's blocked-set algorithm,
+    Find canonical elementary cycles within an SCC using integer-indexed Johnson's blocked-set algorithm,
     bounded by `max_cycles`, `max_ops` operation budget, and `timeout_sec` wall-clock budget.
     """
-    seen_canonical: set[tuple[str, ...]] = set()
-    results: list[list[str]] = []
+    m = len(scc_nodes)
     node_order = {n: idx for idx, n in enumerate(scc_nodes)}
+    local_adj: list[list[int]] = [
+        [node_order[nxt] for nxt in adj.get(node_name, ()) if nxt in scc_set]
+        for node_name in scc_nodes
+    ]
+
+    seen_canonical: set[tuple[int, ...]] = set()
+    results_idx: list[list[int]] = []
     ops_used = 0
     truncation_reason: str | None = None
     deadline = time.monotonic() + timeout_sec
 
-    for start in scc_nodes:
-        if len(results) >= max_cycles or truncation_reason is not None:
+    for start_rank in range(m):
+        if len(results_idx) >= max_cycles or truncation_reason is not None:
             break
-        start_rank = node_order[start]
-        path: list[str] = [start]
-        blocked: set[str] = {start}
-        blocked_map: dict[str, set[str]] = defaultdict(set)
+        path: list[int] = [start_rank]
+        blocked = [False] * m
+        blocked[start_rank] = True
+        blocked_map: list[set[int]] = [set() for _ in range(m)]
 
         def unblock(
-            u: str,
-            _blocked: set[str] = blocked,
-            _blocked_map: dict[str, set[str]] = blocked_map,
+            u: int,
+            _blocked: list[bool] = blocked,
+            _blocked_map: list[set[int]] = blocked_map,
         ) -> None:
             nonlocal ops_used
             stack = [u]
             while stack:
                 ops_used += 1
                 curr = stack.pop()
-                if curr in _blocked:
-                    _blocked.remove(curr)
-                    for w in list(_blocked_map[curr]):
-                        _blocked_map[curr].discard(w)
-                        if w in _blocked:
-                            stack.append(w)
+                if _blocked[curr]:
+                    _blocked[curr] = False
+                    bset = _blocked_map[curr]
+                    if bset:
+                        for w in list(bset):
+                            if _blocked[w]:
+                                stack.append(w)
+                        bset.clear()
 
         def circuit(
-            curr: str,
-            _start: str = start,
+            curr: int,
             _start_rank: int = start_rank,
-            _path: list[str] = path,
-            _blocked: set[str] = blocked,
-            _blocked_map: dict[str, set[str]] = blocked_map,
+            _path: list[int] = path,
+            _blocked: list[bool] = blocked,
+            _blocked_map: list[set[int]] = blocked_map,
         ) -> bool:
             nonlocal ops_used, truncation_reason
             found_cycle = False
             ops_used += 1
 
-            if len(results) >= max_cycles:
+            if len(results_idx) >= max_cycles:
                 truncation_reason = f"Reached per-SCC cycle cap ({max_cycles} cycles)."
                 return True
             if ops_used >= max_ops:
@@ -344,22 +492,23 @@ def _extract_cycles_in_scc(
                 truncation_reason = f"Reached Johnson cycle enumeration timeout ({timeout_sec:.2f}s)."
                 return True
 
-            for nxt in adj.get(curr, []):
-                if nxt not in scc_set or node_order[nxt] < _start_rank:
+            for nxt in local_adj[curr]:
+                if nxt < _start_rank:
                     continue
-                if nxt == _start and len(_path) >= 2:
-                    canon = _canonicalize_cycle(_path)
+                if nxt == _start_rank and len(_path) >= 2:
+                    # Since start_rank is minimum rank in _path, _path is already canonically rotated!
+                    canon = tuple(_path)
                     if canon not in seen_canonical:
                         seen_canonical.add(canon)
-                        results.append([*list(canon), canon[0]])
+                        results_idx.append([*_path, _start_rank])
                     found_cycle = True
-                    if len(results) >= max_cycles:
+                    if len(results_idx) >= max_cycles:
                         truncation_reason = f"Reached per-SCC cycle cap ({max_cycles} cycles)."
                         break
-                elif nxt not in _blocked and len(_path) < 16:
-                    _blocked.add(nxt)
+                elif not _blocked[nxt] and len(_path) < 16:
+                    _blocked[nxt] = True
                     _path.append(nxt)
-                    if circuit(nxt, _start, _start_rank, _path, _blocked, _blocked_map):
+                    if circuit(nxt, _start_rank, _path, _blocked, _blocked_map):
                         found_cycle = True
                     _path.pop()
                     if truncation_reason is not None:
@@ -368,13 +517,14 @@ def _extract_cycles_in_scc(
             if found_cycle:
                 unblock(curr)
             else:
-                for nxt in adj.get(curr, []):
-                    if nxt in scc_set and node_order[nxt] >= _start_rank:
+                for nxt in local_adj[curr]:
+                    if nxt >= _start_rank:
                         _blocked_map[nxt].add(curr)
             return found_cycle
 
-        circuit(start)
+        circuit(start_rank)
 
+    results = [[scc_nodes[i] for i in cyc] for cyc in results_idx]
     return results, truncation_reason
 
 
