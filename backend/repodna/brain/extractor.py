@@ -24,9 +24,8 @@ from repodna.parsers.treesitter_parser import (
 from repodna.schemas.models import LanguageSupportLevel
 
 
-def _extract_signature(content: str, line_start: int, line_end: int) -> str:
-    """Extracts the first 1-3 lines representing function/class declaration signature."""
-    lines = content.splitlines()
+def _extract_signature_from_lines(lines: list[str], line_start: int, line_end: int) -> str:
+    """Extracts the first 1-3 lines representing function/class declaration signature from pre-split lines."""
     if 1 <= line_start <= len(lines):
         chunk_lines = lines[line_start - 1 : min(len(lines), line_start + 3)]
         sig = " ".join(line.strip() for line in chunk_lines)
@@ -34,6 +33,11 @@ def _extract_signature(content: str, line_start: int, line_end: int) -> str:
             sig = sig[:157] + "..."
         return sig
     return ""
+
+
+def _extract_signature(content: str, line_start: int, line_end: int) -> str:
+    """Extracts the first 1-3 lines representing function/class declaration signature."""
+    return _extract_signature_from_lines(content.splitlines(), line_start, line_end)
 
 
 def _extract_docstring(lines: list[str], line_start: int, line_end: int) -> str | None:
@@ -107,38 +111,56 @@ class DeepSymbolExtractor:
         symbols: list[SymbolDefinition] = []
         references: list[SymbolReference] = []
         evidence_items: list[EvidenceReference] = []
-        lines = content.splitlines()
+        lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
 
         ts_parser = _TS_PARSERS.get("python")
         if ts_parser is not None:
             try:
                 tree = ts_parser.parse(source_bytes)
+                _PY_INTERESTING = frozenset(
+                    {
+                        "class_definition",
+                        "function_definition",
+                        "decorated_definition",
+                        "assignment",
+                        "import_statement",
+                        "import_from_statement",
+                        "call",
+                    }
+                )
 
                 def visit(
                     node: Any,
                     current_container: str | None,
-                    local_shadows: set[str],
+                    local_shadows: frozenset[str] | set[str],
                 ) -> None:
                     ntype = node.type
+                    if ntype not in _PY_INTERESTING:
+                        children = node.children
+                        if children:
+                            for child in children:
+                                visit(child, current_container, local_shadows)
+                        return
+
                     line_start = node.start_point[0] + 1
                     line_end = node.end_point[0] + 1
                     col_start = node.start_point[1]
                     col_end = node.end_point[1]
 
                     next_container = current_container
-                    scope_shadows = set(local_shadows)
+                    scope_shadows: frozenset[str] | set[str] = local_shadows
 
                     if ntype == "class_definition":
                         name_node = node.child_by_field_name("name")
                         if name_node is not None:
                             cname = _node_text(source_bytes, name_node).strip()
                             next_container = cname
-                            sig = _extract_signature(content, line_start, line_end)
+                            sig = _extract_signature_from_lines(lines, line_start, line_end)
                             doc = _extract_docstring(lines, line_start, line_end)
                             sym_id = SymbolDefinition.generate_id(file_path, cname, SymbolKind.CLASS, line_start, current_container)
                             ev_id = EvidenceReference.generate_id(revision, file_path, line_start, line_end, EvidenceType.SYMBOL_DEFINITION, cname)
 
-                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end)
+                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end, pre_split_lines=lines)
                             ev = EvidenceReference(
                                 evidence_id=ev_id,
                                 repository_revision=revision,
@@ -185,12 +207,12 @@ class DeepSymbolExtractor:
                             if name_node is not None:
                                 fname = _node_text(source_bytes, name_node).strip()
                                 kind = SymbolKind.METHOD if current_container else SymbolKind.FUNCTION
-                                sig = _extract_signature(content, line_start, line_end)
+                                sig = _extract_signature_from_lines(lines, line_start, line_end)
                                 doc = _extract_docstring(lines, line_start, line_end)
                                 sym_id = SymbolDefinition.generate_id(file_path, fname, kind, line_start, current_container)
                                 ev_id = EvidenceReference.generate_id(revision, file_path, line_start, line_end, EvidenceType.SYMBOL_DEFINITION, fname)
 
-                                snippet, c_hash = extract_evidence_snippet(content, line_start, line_end)
+                                snippet, c_hash = extract_evidence_snippet(content, line_start, line_end, pre_split_lines=lines)
                                 ev = EvidenceReference(
                                     evidence_id=ev_id,
                                     repository_revision=revision,
@@ -228,17 +250,22 @@ class DeepSymbolExtractor:
                                 # Extract parameter names to detect local shadowing inside function body
                                 params_node = target_node.child_by_field_name("parameters")
                                 if params_node is not None:
+                                    new_shadows: list[str] = []
                                     for pchild in params_node.children:
                                         ptext = _node_text(source_bytes, pchild).strip()
                                         pident = ptext.split(":")[0].split("=")[0].strip()
                                         if pident.isidentifier() and pident not in ("self", "cls"):
-                                            scope_shadows.add(pident)
+                                            new_shadows.append(pident)
+                                    if new_shadows:
+                                        scope_shadows = set(local_shadows)
+                                        scope_shadows.update(new_shadows)
 
                     elif ntype == "assignment":
                         left_node = node.child_by_field_name("left")
                         if left_node is not None:
                             ltext = _node_text(source_bytes, left_node).strip()
-                            if ltext.isidentifier():
+                            if ltext.isidentifier() and ltext not in local_shadows:
+                                scope_shadows = set(local_shadows)
                                 scope_shadows.add(ltext)
 
                     elif ntype == "import_statement":
@@ -581,38 +608,57 @@ class DeepSymbolExtractor:
         symbols: list[SymbolDefinition] = []
         references: list[SymbolReference] = []
         evidence_items: list[EvidenceReference] = []
-        lines = content.splitlines()
+        lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
 
         ts_parser = _TS_PARSERS.get(parser_key)
         if ts_parser is not None:
             try:
                 tree = ts_parser.parse(source_bytes)
+                _JSTS_INTERESTING = frozenset(
+                    {
+                        "class_declaration",
+                        "interface_declaration",
+                        "type_alias_declaration",
+                        "method_definition",
+                        "function_declaration",
+                        "import_statement",
+                        "export_statement",
+                        "call_expression",
+                    }
+                )
 
                 def visit(
                     node: Any,
                     current_container: str | None,
-                    local_shadows: set[str],
+                    local_shadows: frozenset[str] | set[str],
                 ) -> None:
                     ntype = node.type
+                    if ntype not in _JSTS_INTERESTING:
+                        children = node.children
+                        if children:
+                            for child in children:
+                                visit(child, current_container, local_shadows)
+                        return
+
                     line_start = node.start_point[0] + 1
                     line_end = node.end_point[0] + 1
                     col_start = node.start_point[1]
                     col_end = node.end_point[1]
 
                     next_container = current_container
-                    scope_shadows = set(local_shadows)
+                    scope_shadows = local_shadows
 
                     if ntype == "class_declaration":
                         name_node = node.child_by_field_name("name")
                         if name_node is not None:
                             cname = _node_text(source_bytes, name_node).strip()
                             next_container = cname
-                            sig = _extract_signature(content, line_start, line_end)
+                            sig = _extract_signature_from_lines(lines, line_start, line_end)
                             doc = _extract_docstring(lines, line_start, line_end)
                             sym_id = SymbolDefinition.generate_id(file_path, cname, SymbolKind.CLASS, line_start, current_container)
                             ev_id = EvidenceReference.generate_id(revision, file_path, line_start, line_end, EvidenceType.SYMBOL_DEFINITION, cname)
 
-                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end)
+                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end, pre_split_lines=lines)
                             ev = EvidenceReference(
                                 evidence_id=ev_id,
                                 repository_revision=revision,
@@ -651,11 +697,11 @@ class DeepSymbolExtractor:
                         name_node = node.child_by_field_name("name")
                         if name_node is not None:
                             iname = _node_text(source_bytes, name_node).strip()
-                            sig = _extract_signature(content, line_start, line_end)
+                            sig = _extract_signature_from_lines(lines, line_start, line_end)
                             doc = _extract_docstring(lines, line_start, line_end)
                             sym_id = SymbolDefinition.generate_id(file_path, iname, SymbolKind.INTERFACE, line_start, current_container)
                             ev_id = EvidenceReference.generate_id(revision, file_path, line_start, line_end, EvidenceType.SYMBOL_DEFINITION, iname)
-                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end)
+                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end, pre_split_lines=lines)
                             evidence_items.append(
                                 EvidenceReference(
                                     evidence_id=ev_id,
@@ -696,7 +742,7 @@ class DeepSymbolExtractor:
                             tname = _node_text(source_bytes, name_node).strip()
                             sym_id = SymbolDefinition.generate_id(file_path, tname, SymbolKind.TYPE, line_start, current_container)
                             ev_id = EvidenceReference.generate_id(revision, file_path, line_start, line_end, EvidenceType.SYMBOL_DEFINITION, tname)
-                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end)
+                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end, pre_split_lines=lines)
                             evidence_items.append(
                                 EvidenceReference(
                                     evidence_id=ev_id,
@@ -725,7 +771,7 @@ class DeepSymbolExtractor:
                                     column_end=col_end,
                                     language=language,
                                     container_name=current_container,
-                                    signature=_extract_signature(content, line_start, line_end),
+                                    signature=_extract_signature_from_lines(lines, line_start, line_end),
                                     evidence_id=ev_id,
                                 )
                             )
@@ -736,7 +782,7 @@ class DeepSymbolExtractor:
                             mname = _node_text(source_bytes, name_node).strip()
                             sym_id = SymbolDefinition.generate_id(file_path, mname, SymbolKind.METHOD, line_start, current_container)
                             ev_id = EvidenceReference.generate_id(revision, file_path, line_start, line_end, EvidenceType.SYMBOL_DEFINITION, mname)
-                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end)
+                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end, pre_split_lines=lines)
                             evidence_items.append(
                                 EvidenceReference(
                                     evidence_id=ev_id,
@@ -765,7 +811,7 @@ class DeepSymbolExtractor:
                                     column_end=col_end,
                                     language=language,
                                     container_name=current_container,
-                                    signature=_extract_signature(content, line_start, line_end),
+                                    signature=_extract_signature_from_lines(lines, line_start, line_end),
                                     docstring=_extract_docstring(lines, line_start, line_end),
                                     evidence_id=ev_id,
                                 )
@@ -777,7 +823,7 @@ class DeepSymbolExtractor:
                             fname = _node_text(source_bytes, name_node).strip()
                             sym_id = SymbolDefinition.generate_id(file_path, fname, SymbolKind.FUNCTION, line_start, current_container)
                             ev_id = EvidenceReference.generate_id(revision, file_path, line_start, line_end, EvidenceType.SYMBOL_DEFINITION, fname)
-                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end)
+                            snippet, c_hash = extract_evidence_snippet(content, line_start, line_end, pre_split_lines=lines)
                             evidence_items.append(
                                 EvidenceReference(
                                     evidence_id=ev_id,
@@ -806,7 +852,7 @@ class DeepSymbolExtractor:
                                     column_end=col_end,
                                     language=language,
                                     container_name=current_container,
-                                    signature=_extract_signature(content, line_start, line_end),
+                                    signature=_extract_signature_from_lines(lines, line_start, line_end),
                                     docstring=_extract_docstring(lines, line_start, line_end),
                                     evidence_id=ev_id,
                                 )
@@ -974,6 +1020,7 @@ class DeepSymbolExtractor:
         symbols: list[SymbolDefinition] = []
         references: list[SymbolReference] = []
         evidence_items: list[EvidenceReference] = []
+        lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
 
         ts_parser = _TS_PARSERS.get("go")
         if ts_parser is not None:
@@ -982,7 +1029,7 @@ class DeepSymbolExtractor:
                 for node in tree.root_node.children:
                     line_start = node.start_point[0] + 1
                     line_end = node.end_point[0] + 1
-                    snippet, c_hash = extract_evidence_snippet(content, line_start, line_end)
+                    snippet, c_hash = extract_evidence_snippet(content, line_start, line_end, pre_split_lines=lines)
                     if node.type in ("function_declaration", "method_declaration"):
                         name_node = node.child_by_field_name("name")
                         if name_node is not None:
@@ -1015,7 +1062,7 @@ class DeepSymbolExtractor:
                                     line_start=line_start,
                                     line_end=line_end,
                                     language="Go",
-                                    signature=_extract_signature(content, line_start, line_end),
+                                    signature=_extract_signature_from_lines(lines, line_start, line_end),
                                     evidence_id=ev_id,
                                 )
                             )
@@ -1052,7 +1099,7 @@ class DeepSymbolExtractor:
                                             line_start=line_start,
                                             line_end=line_end,
                                             language="Go",
-                                            signature=_extract_signature(content, line_start, line_end),
+                                            signature=_extract_signature_from_lines(lines, line_start, line_end),
                                             evidence_id=ev_id,
                                         )
                                     )
@@ -1072,6 +1119,7 @@ class DeepSymbolExtractor:
         symbols: list[SymbolDefinition] = []
         references: list[SymbolReference] = []
         evidence_items: list[EvidenceReference] = []
+        lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
 
         ts_parser = _TS_PARSERS.get("rust")
         if ts_parser is not None:
@@ -1080,7 +1128,7 @@ class DeepSymbolExtractor:
                 for node in tree.root_node.children:
                     line_start = node.start_point[0] + 1
                     line_end = node.end_point[0] + 1
-                    snippet, c_hash = extract_evidence_snippet(content, line_start, line_end)
+                    snippet, c_hash = extract_evidence_snippet(content, line_start, line_end, pre_split_lines=lines)
                     if node.type in ("function_item", "struct_item", "enum_item", "trait_item"):
                         name_node = node.child_by_field_name("name")
                         if name_node is not None:
@@ -1117,7 +1165,7 @@ class DeepSymbolExtractor:
                                     line_start=line_start,
                                     line_end=line_end,
                                     language="Rust",
-                                    signature=_extract_signature(content, line_start, line_end),
+                                    signature=_extract_signature_from_lines(lines, line_start, line_end),
                                     evidence_id=ev_id,
                                 )
                             )

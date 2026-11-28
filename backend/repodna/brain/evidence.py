@@ -28,6 +28,7 @@ def extract_evidence_snippet(
     line_start: int,
     line_end: int,
     max_lines: int = 10,
+    pre_split_lines: list[str] | None = None,
 ) -> tuple[str, str]:
     """
     Canonical evidence snippet extraction and hashing.
@@ -37,8 +38,11 @@ def extract_evidence_snippet(
     Guarantees 100% identical newline normalization, line slicing, and hash calculation
     across both AST extraction and staleness verification.
     """
-    norm_content = normalize_text_newlines(content)
-    lines = norm_content.splitlines()
+    if pre_split_lines is not None:
+        lines = pre_split_lines
+    else:
+        norm_content = normalize_text_newlines(content)
+        lines = norm_content.splitlines()
     if not (1 <= line_start <= len(lines)):
         return ("", "")
     actual_end = max(line_start, min(len(lines), line_end))
