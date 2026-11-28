@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
+import re
 import subprocess
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -67,9 +70,13 @@ from repodna.passport.models import (
     RepositoryPassportV2,
 )
 from repodna.passport.validator import validate_passport_json
+from repodna.performance.cache import get_performance_cache
+from repodna.performance.identity import compute_limits_fingerprint
+from repodna.performance.models import CacheStatsReport
 from repodna.reports.exporter import export_analysis_to_html, export_analysis_to_json
 from repodna.schemas.models import (
     AnalysisResult,
+    PerformanceMetrics,
     ScanProgress,
     ScanRequest,
     ScanStatus,
@@ -114,6 +121,7 @@ _EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="repodna_worker
 _LOCK = threading.Lock()
 _JOBS: dict[str, ScanProgress] = {}
 _CANCEL_FLAGS: dict[str, threading.Event] = {}
+_ACTIVE_JOB_COALESCE: dict[tuple[str, str, str, str, bool, str], str] = {}
 _JOB_RESULTS: dict[str, AnalysisResult] = {}
 _RESULTS_BY_ID: dict[str, AnalysisResult] = {}
 _INDEXERS_BY_ID: dict[str, SymbolIndexer] = {}
@@ -149,6 +157,7 @@ def _complete_job_atomically(job_id: str, result: AnalysisResult) -> None:
         _JOB_RESULTS[job_id] = result
         curr = _JOBS.get(job_id)
         if curr and curr.status not in (ScanStatus.CANCELLED, ScanStatus.FAILED):
+            perf = result.performance
             _JOBS[job_id] = curr.model_copy(
                 update={
                     "status": ScanStatus.COMPLETED,
@@ -156,6 +165,13 @@ def _complete_job_atomically(job_id: str, result: AnalysisResult) -> None:
                     "progress_percent": 100.0,
                     "files_discovered": result.total_files,
                     "files_processed": result.total_files,
+                    "current_phase": "completed",
+                    "reused_files": perf.reused_files if perf else 0,
+                    "reparsed_files": perf.reparsed_files if perf else result.total_files,
+                    "cache_status": perf.cache_status if perf else None,
+                    "elapsed_ms": result.duration_ms,
+                    "workers_used": perf.workers_used if perf else 1,
+                    "analysis_mode": perf.analysis_mode_executed if perf else None,
                     "updated_at": datetime.now(UTC),
                 }
             )
@@ -360,8 +376,38 @@ def start_scan_job(request: ScanRequest) -> ScanProgress:
             detail={"code": exc.code, "message": exc.message},
         ) from exc
 
+    # Deduplicate identical in-flight requests to prevent duplicate work and concurrent cache races
+    norm_target = request.target.strip()
+    if request.source_type.value == "local":
+        try:
+            norm_target = str(Path(norm_target).resolve())
+        except OSError:
+            pass
+    coalesce_key = (
+        request.source_type.value,
+        norm_target,
+        request.branch or "",
+        request.analysis_mode,
+        bool(request.use_cache),
+        compute_limits_fingerprint(request.limits),
+    )
+
+    with _LOCK:
+        existing_id = _ACTIVE_JOB_COALESCE.get(coalesce_key)
+        if existing_id:
+            existing_job = _JOBS.get(existing_id)
+            existing_cancel = _CANCEL_FLAGS.get(existing_id)
+            if (
+                existing_job is not None
+                and existing_job.status
+                not in (ScanStatus.COMPLETED, ScanStatus.CANCELLED, ScanStatus.FAILED)
+                and (existing_cancel is None or not existing_cancel.is_set())
+            ):
+                return existing_job.model_copy()
+
     job_id = str(uuid.uuid4())
     now = datetime.now(UTC)
+    start_mono = time.monotonic()
     progress = ScanProgress(
         job_id=job_id,
         status=ScanStatus.QUEUED,
@@ -369,12 +415,16 @@ def start_scan_job(request: ScanRequest) -> ScanProgress:
         progress_percent=2.0,
         started_at=now,
         updated_at=now,
+        current_phase="queued",
+        analysis_mode=request.analysis_mode,
+        workers_used=request.workers or 1,
     )
     cancel_event = threading.Event()
 
     with _LOCK:
         _JOBS[job_id] = progress
         _CANCEL_FLAGS[job_id] = cancel_event
+        _ACTIVE_JOB_COALESCE[coalesce_key] = job_id
 
     def update_progress(
         status: ScanStatus,
@@ -390,6 +440,7 @@ def start_scan_job(request: ScanRequest) -> ScanProgress:
             else status
         )
         bounded_pct = min(99.0, max(0.0, pct))
+        elapsed = max(1, int((time.monotonic() - start_mono) * 1000))
         with _LOCK:
             curr = _JOBS.get(job_id)
             if curr and curr.status not in (
@@ -404,17 +455,49 @@ def start_scan_job(request: ScanRequest) -> ScanProgress:
                         "progress_percent": bounded_pct,
                         "files_discovered": discovered,
                         "files_processed": processed,
+                        "current_phase": non_terminal_status.value,
+                        "elapsed_ms": elapsed,
                         "updated_at": datetime.now(UTC),
                     }
                 )
 
+    def update_perf_progress(info: dict[str, Any]) -> None:
+        with _LOCK:
+            curr = _JOBS.get(job_id)
+            if curr and curr.status not in (
+                ScanStatus.COMPLETED,
+                ScanStatus.CANCELLED,
+                ScanStatus.FAILED,
+            ):
+                updates: dict[str, Any] = {"updated_at": datetime.now(UTC)}
+                for field_name in (
+                    "current_phase",
+                    "reused_files",
+                    "reparsed_files",
+                    "cache_status",
+                    "elapsed_ms",
+                    "workers_used",
+                    "analysis_mode",
+                ):
+                    if field_name in info and info[field_name] is not None:
+                        updates[field_name] = info[field_name]
+                _JOBS[job_id] = curr.model_copy(update=updates)
+
+    def _release_coalesce() -> None:
+        with _LOCK:
+            if _ACTIVE_JOB_COALESCE.get(coalesce_key) == job_id:
+                _ACTIVE_JOB_COALESCE.pop(coalesce_key, None)
+
     def worker() -> None:
         try:
-            res = run_repository_analysis(
-                request=request,
-                on_progress=update_progress,
-                is_cancelled=cancel_event.is_set,
-            )
+            call_kwargs: dict[str, Any] = {
+                "request": request,
+                "on_progress": update_progress,
+                "is_cancelled": cancel_event.is_set,
+            }
+            if "on_perf_progress" in inspect.signature(run_repository_analysis).parameters:
+                call_kwargs["on_perf_progress"] = update_perf_progress
+            res = run_repository_analysis(**call_kwargs)
             _complete_job_atomically(job_id=job_id, result=res)
         except ScanCancelledError as exc:
             with _LOCK:
@@ -424,6 +507,8 @@ def start_scan_job(request: ScanRequest) -> ScanProgress:
                         update={
                             "status": ScanStatus.CANCELLED,
                             "phase_message": str(exc),
+                            "current_phase": "cancelled",
+                            "elapsed_ms": max(1, int((time.monotonic() - start_mono) * 1000)),
                             "error_code": "SCAN_CANCELLED",
                             "error_message": str(exc),
                             "updated_at": datetime.now(UTC),
@@ -437,6 +522,8 @@ def start_scan_job(request: ScanRequest) -> ScanProgress:
                         update={
                             "status": ScanStatus.FAILED,
                             "phase_message": exc.message,
+                            "current_phase": "failed",
+                            "elapsed_ms": max(1, int((time.monotonic() - start_mono) * 1000)),
                             "error_code": exc.code,
                             "error_message": exc.message,
                             "updated_at": datetime.now(UTC),
@@ -450,6 +537,8 @@ def start_scan_job(request: ScanRequest) -> ScanProgress:
                         update={
                             "status": ScanStatus.FAILED,
                             "phase_message": str(exc),
+                            "current_phase": "failed",
+                            "elapsed_ms": max(1, int((time.monotonic() - start_mono) * 1000)),
                             "error_code": "SCAN_TIMEOUT",
                             "error_message": str(exc),
                             "updated_at": datetime.now(UTC),
@@ -464,11 +553,15 @@ def start_scan_job(request: ScanRequest) -> ScanProgress:
                         update={
                             "status": ScanStatus.FAILED,
                             "phase_message": f"Unexpected error: {exc}",
+                            "current_phase": "failed",
+                            "elapsed_ms": max(1, int((time.monotonic() - start_mono) * 1000)),
                             "error_code": "INTERNAL_SCAN_ERROR",
                             "error_message": str(exc),
                             "updated_at": datetime.now(UTC),
                         }
                     )
+        finally:
+            _release_coalesce()
 
     _EXECUTOR.submit(worker)
     return progress
@@ -524,6 +617,10 @@ def get_scan_job_result(job_id: str) -> AnalysisResult:
             detail={
                 "code": "RESULT_NOT_READY",
                 "message": f"Job is currently in status '{job.status.value}'.",
+                "status": job.status.value,
+                "current_phase": job.current_phase,
+                "progress_percent": job.progress_percent,
+                "elapsed_ms": job.elapsed_ms,
             },
         )
     return res
@@ -1617,3 +1714,66 @@ def get_history_job_result_endpoint(
             },
         )
     return res.model_dump() if hasattr(res, "model_dump") else res
+
+
+# -----------------------------------------------------------------------------
+# Performance Engine & Persistent Cache Management Endpoints (v0.8.0)
+# -----------------------------------------------------------------------------
+
+_SAFE_REPO_ID_RE = re.compile(r"^repo_[a-f0-9]{12,64}$")
+
+
+class CacheClearRequest(BaseModel):
+    repo_identity: str | None = None
+
+
+@app.get("/api/cache/stats", response_model=CacheStatsReport)
+def get_cache_stats_endpoint() -> CacheStatsReport:
+    """Return persistent SQLite content-addressable cache usage, quota, and workspace breakdown."""
+    return get_performance_cache().get_stats()
+
+
+@app.post("/api/cache/clear")
+def clear_cache_endpoint(request: CacheClearRequest | None = None) -> dict[str, Any]:
+    """Safely clear global or workspace-scoped cache entries without touching user source files."""
+    repo_id = request.repo_identity.strip() if (request and request.repo_identity) else None
+    if repo_id and not _SAFE_REPO_ID_RE.match(repo_id):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "INVALID_REPO_IDENTITY",
+                "message": "Invalid repository cache identity format.",
+            },
+        )
+    cache = get_performance_cache()
+    result = cache.clear(repo_identity=repo_id)
+    if not repo_id:
+        with _LOCK:
+            _INDEXER_CACHE.clear()
+            _INDEXERS_BY_ID.clear()
+    return result
+
+
+@app.get("/api/analyses/{analysis_id}/performance")
+def get_analysis_performance_endpoint(analysis_id: str) -> dict[str, Any]:
+    """Return truthful performance diagnostics for a completed analysis along with cache status."""
+    with _LOCK:
+        res = _RESULTS_BY_ID.get(analysis_id)
+    if not res:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "ANALYSIS_NOT_FOUND", "message": "Analysis not found."},
+        )
+    perf = res.performance or PerformanceMetrics(
+        analysis_mode_requested="auto",
+        analysis_mode_executed="full",
+        cache_status="miss",
+        total_files=res.total_files,
+        reparsed_files=res.total_files,
+    )
+    return {
+        "analysis_id": analysis_id,
+        "duration_ms": res.duration_ms,
+        "performance": perf.model_dump(mode="json"),
+        "cache_stats": get_performance_cache().get_stats().model_dump(mode="json"),
+    }
