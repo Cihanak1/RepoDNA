@@ -146,7 +146,11 @@ def test_mcp_server_protocol_and_tools() -> None:
     assert "repodna_history_timeline" in tool_names
     assert "repodna_history_evidence" in tool_names
     assert "repodna_refactoring_advisor" in tool_names
-    assert len(tools) == 23
+    assert "repodna_live_status" in tool_names
+    assert "repodna_live_changes" in tool_names
+    assert "repodna_live_alerts" in tool_names
+    assert "repodna_live_context" in tool_names
+    assert len(tools) == 27
 
     # 4. Tool calls
     r1 = server.call_tool("repodna_repository_overview", {"target": "demo"})
@@ -250,7 +254,11 @@ async def test_official_mcp_sdk_client_integration() -> None:
             assert "repodna_history_timeline" in tool_names
             assert "repodna_history_evidence" in tool_names
             assert "repodna_refactoring_advisor" in tool_names
-            assert len(tool_names) == 23
+            assert "repodna_live_status" in tool_names
+            assert "repodna_live_changes" in tool_names
+            assert "repodna_live_alerts" in tool_names
+            assert "repodna_live_context" in tool_names
+            assert len(tool_names) == 27
 
             # Call repodna_repository_overview
             res1 = await session.call_tool("repodna_repository_overview", {"target": "demo"})

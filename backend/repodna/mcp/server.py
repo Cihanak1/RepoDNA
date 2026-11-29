@@ -37,6 +37,11 @@ from repodna.history.engine import HistoricalSnapshotEngine
 from repodna.history.evidence import HistoricalEvidenceProvider
 from repodna.history.timeline import TimelineEngine
 from repodna.intelligence.service import RepositoryIntelligenceService
+from repodna.live import (
+    LiveStatePersistence,
+    get_live_session_manager,
+    summarize_live_state_for_mcp,
+)
 from repodna.passport.generator import (
     export_passport_to_json,
     export_passport_to_markdown,
@@ -44,6 +49,7 @@ from repodna.passport.generator import (
     generate_repository_passport_v2,
 )
 from repodna.passport.models import RepositoryPassport, RepositoryPassportV2
+from repodna.performance.identity import compute_repo_identity
 from repodna.schemas.models import AnalysisResult, ScanLimits, ScanRequest, SourceType
 from repodna.security.validators import (
     SecurityValidationError,
@@ -902,6 +908,217 @@ class RepoDNAMCPServer:
         return report.model_dump_json(indent=2)
 
     # -------------------------------------------------------------------------
+    # Live Architecture Engine Read-Only MCP Tools (v0.9.0)
+    # Never auto-starts watchers; reads cross-process SQLite WAL with PID check
+    # -------------------------------------------------------------------------
+
+    def _read_live_workspace_state(self, target: str) -> dict[str, Any]:
+        resolved, stype = self._resolve_target(target)
+        if stype != SourceType.LOCAL or not isinstance(resolved, Path):
+            return {
+                "session_available": False,
+                "source": "unsupported",
+                "reason": "Live monitoring is available for local repositories only.",
+                "session": None,
+                "alerts": [],
+                "recent_history": [],
+            }
+        ws_id = compute_repo_identity(resolved, SourceType.LOCAL.value, str(resolved))
+        mgr = get_live_session_manager()
+        in_proc = mgr.find_active_session_for_workspace(ws_id)
+        if in_proc is not None:
+            return summarize_live_state_for_mcp(
+                ws_id,
+                in_process_info=in_proc.get_info(),
+                in_process_alerts=in_proc.get_alerts(),
+                in_process_history=in_proc.get_history(limit=25),
+            )
+        return summarize_live_state_for_mcp(ws_id, persistence=LiveStatePersistence())
+
+    def tool_live_status(self, target: str = ".", format: str = "json") -> str:
+        state = self._read_live_workspace_state(target)
+        sess = state.get("session")
+        alerts = state.get("alerts", [])
+        active_alerts = [a for a in alerts if a.get("status") in ("ACTIVE", "UNKNOWN")]
+        payload = {
+            "session_available": bool(state.get("session_available", False)),
+            "source": state.get("source"),
+            "reason": state.get("reason"),
+            "session_id": sess.get("session_id") if sess else None,
+            "workspace_identity": sess.get("workspace_identity") if sess else None,
+            "state": sess.get("state") if sess else "NOT_RUNNING",
+            "freshness": sess.get("freshness") if sess else "UNKNOWN",
+            "is_verified_current": bool(
+                state.get("session_available") and sess and sess.get("freshness") == "VERIFIED_CURRENT"
+            ),
+            "last_verified_snapshot_identity": (
+                sess.get("last_verified_snapshot_identity") if sess else None
+            ),
+            "pending_changes_count": sess.get("pending_changes_count", 0) if sess else 0,
+            "analysis_in_progress": bool(sess.get("analysis_in_progress", False)) if sess else False,
+            "watcher_backend": sess.get("watcher_backend") if sess else None,
+            "health_status": sess.get("health_status") if sess else "inactive",
+            "active_alerts_count": len(active_alerts),
+            "last_verified_at": sess.get("last_verified_at") if sess else None,
+        }
+        if format == "text":
+            if not payload["session_available"]:
+                return (
+                    f"Live Architecture Status: NO ACTIVE SESSION ({payload.get('reason') or 'not watching'}). "
+                    "Start watching explicitly with 'repodna watch .' or the RepoDNA Workstation."
+                )
+            return (
+                f"Live Architecture Status: {payload['state']} | Freshness: {payload['freshness']} | "
+                f"Snapshot: {payload['last_verified_snapshot_identity'] or 'pending'} | "
+                f"Pending: {payload['pending_changes_count']} | Active Alerts: {payload['active_alerts_count']}"
+            )
+        return json.dumps(payload, indent=2)
+
+    def tool_live_changes(
+        self, target: str = ".", limit: int = 20, format: str = "json"
+    ) -> str:
+        state = self._read_live_workspace_state(target)
+        sess = state.get("session")
+        bounded_limit = max(1, min(100, int(limit)))
+        entries = list(state.get("recent_history", []))[:bounded_limit]
+        payload = {
+            "session_available": bool(state.get("session_available", False)),
+            "freshness": sess.get("freshness") if sess else "UNKNOWN",
+            "last_verified_snapshot_identity": (
+                sess.get("last_verified_snapshot_identity") if sess else None
+            ),
+            "total_returned": len(entries),
+            "changes": entries,
+        }
+        if format == "text":
+            if not entries:
+                return "No live working-tree architectural changes recorded."
+            lines = [
+                f"Recent Live Working-Tree Changes ({len(entries)}, freshness={payload['freshness']}):"
+            ]
+            for e in entries[:10]:
+                lines.append(
+                    f"- [{e.get('event_kind')}] {e.get('summary') or 'update'} "
+                    f"(files={e.get('changed_file_count', 0)}, snap={str(e.get('snapshot_identity') or '')[:16]})"
+                )
+            return "\n".join(lines)
+        return json.dumps(payload, indent=2)
+
+    def tool_live_alerts(
+        self, target: str = ".", status: str | None = None, format: str = "json"
+    ) -> str:
+        state = self._read_live_workspace_state(target)
+        sess = state.get("session")
+        alerts = list(state.get("alerts", []))
+        if status:
+            want = status.strip().upper()
+            alerts = [a for a in alerts if str(a.get("status", "")).upper() == want]
+        payload = {
+            "session_available": bool(state.get("session_available", False)),
+            "freshness": sess.get("freshness") if sess else "UNKNOWN",
+            "total_alerts": len(alerts),
+            "alerts": alerts,
+        }
+        if format == "text":
+            if not alerts:
+                return f"No live architectural alerts (freshness={payload['freshness']})."
+            lines = [f"Live Architectural Alerts ({len(alerts)}, freshness={payload['freshness']}):"]
+            for a in alerts[:15]:
+                lines.append(
+                    f"- [{a.get('status')}/{a.get('severity')}] {a.get('category')}: {a.get('title')} — {a.get('explanation')}"
+                )
+            return "\n".join(lines)
+        return json.dumps(payload, indent=2)
+
+    def tool_live_context(
+        self,
+        target: str = ".",
+        max_tokens: int = 1500,
+        format: str = "markdown",
+    ) -> str:
+        state = self._read_live_workspace_state(target)
+        sess = state.get("session")
+        alerts = list(state.get("alerts", []))
+        history = list(state.get("recent_history", []))
+        active_alerts = [a for a in alerts if a.get("status") in ("ACTIVE", "UNKNOWN")]
+        is_avail = bool(state.get("session_available", False))
+        freshness = sess.get("freshness") if (is_avail and sess) else "NO_ACTIVE_LIVE_SESSION"
+
+        max_chars = max(400, min(32000, int(max_tokens) * 4))
+
+        if format.lower() == "json":
+            recent_deltas: list[dict[str, Any]] = [
+                {
+                    "entry_id": h.get("entry_id"),
+                    "event_kind": h.get("event_kind"),
+                    "snapshot_identity": h.get("snapshot_identity"),
+                    "has_architectural_changes": h.get("has_architectural_changes"),
+                    "summary": h.get("summary"),
+                }
+                for h in history[:10]
+            ]
+            payload: dict[str, Any] = {
+                "session_available": is_avail,
+                "freshness": freshness,
+                "is_verified_current": freshness == "VERIFIED_CURRENT",
+                "disclosure": (
+                    "Verified current live working-tree snapshot."
+                    if freshness == "VERIFIED_CURRENT"
+                    else "WARNING: Snapshot is not verified current; do not assume working-tree changes are reflected."
+                ),
+                "snapshot_identity": sess.get("last_verified_snapshot_identity") if sess else None,
+                "pending_changes_count": sess.get("pending_changes_count", 0) if sess else 0,
+                "analysis_in_progress": bool(sess.get("analysis_in_progress", False)) if sess else False,
+                "active_alerts": active_alerts[:15],
+                "recent_deltas": recent_deltas,
+                "max_tokens": max_tokens,
+            }
+            raw_json = json.dumps(payload, indent=2)
+            if len(raw_json) > max_chars:
+                payload["active_alerts"] = active_alerts[:5]
+                payload["recent_deltas"] = recent_deltas[:5]
+                payload["truncated"] = True
+                raw_json = json.dumps(payload, indent=2)
+            return raw_json
+
+        lines = [
+            "# RepoDNA Live Architecture Context",
+            "",
+            f"- **Live Session Available:** `{is_avail}`",
+            f"- **Freshness:** `{freshness}`",
+            f"- **Latest Verified Snapshot:** `{sess.get('last_verified_snapshot_identity') if sess else 'none'}`",
+            f"- **Pending Changes:** `{sess.get('pending_changes_count', 0) if sess else 0}`",
+            f"- **Analysis In Progress:** `{bool(sess.get('analysis_in_progress', False)) if sess else False}`",
+        ]
+        if freshness != "VERIFIED_CURRENT":
+            lines.append(
+                "- **Freshness Disclosure:** Working tree state is NOT verified current "
+                f"(`{freshness}`); treat architectural facts cautiously or trigger reconciliation."
+            )
+
+        if active_alerts:
+            lines.extend(["", f"## Active Architectural Risks ({len(active_alerts)})"])
+            for a in active_alerts[:10]:
+                mods = ", ".join(a.get("affected_modules", [])[:4])
+                ev = ", ".join(a.get("evidence_refs", [])[:3])
+                lines.append(
+                    f"- **[{a.get('severity', '').upper()}] {a.get('category')}**: {a.get('title')} "
+                    f"(modules: `{mods or 'workspace'}`; evidence: `{ev or 'n/a'}`)"
+                )
+
+        if history:
+            lines.extend(["", "## Recent Verified Working-Tree Changes"])
+            for h in history[:8]:
+                lines.append(
+                    f"- `{h.get('event_kind')}` ({h.get('changed_file_count', 0)} file(s)): {h.get('summary')}"
+                )
+
+        rendered = "\n".join(lines)
+        if len(rendered) > max_chars:
+            rendered = rendered[: max_chars - 32] + "\n\n...[truncated to token budget]"
+        return rendered
+
+    # -------------------------------------------------------------------------
     # Official Python MCP SDK Server Setup
     # -------------------------------------------------------------------------
     def _setup_official_server(self) -> None:
@@ -1198,6 +1415,38 @@ class RepoDNAMCPServer:
                 format=format,
                 force=force,
             )
+
+        @self._official_server.tool(
+            name="repodna_live_status",
+            description="Read-only live architecture session status, verified snapshot freshness, pending changes, and active risk count. Never starts watchers.",
+        )
+        def _mcp_live_status(target: str = ".", format: str = "json") -> str:
+            return self.tool_live_status(target=target, format=format)
+
+        @self._official_server.tool(
+            name="repodna_live_changes",
+            description="Read-only recent verified working-tree architectural deltas from the active or recent live session timeline.",
+        )
+        def _mcp_live_changes(target: str = ".", limit: int = 20, format: str = "json") -> str:
+            return self.tool_live_changes(target=target, limit=limit, format=format)
+
+        @self._official_server.tool(
+            name="repodna_live_alerts",
+            description="Read-only active, acknowledged, resolved, or unknown live architectural alerts with evidence references.",
+        )
+        def _mcp_live_alerts(
+            target: str = ".", status: str | None = None, format: str = "json"
+        ) -> str:
+            return self.tool_live_alerts(target=target, status=status, format=format)
+
+        @self._official_server.tool(
+            name="repodna_live_context",
+            description="Token-budgeted read-only live architectural context with honest freshness disclosure, active risks, and recent working-tree changes.",
+        )
+        def _mcp_live_context(
+            target: str = ".", max_tokens: int = 1500, format: str = "markdown"
+        ) -> str:
+            return self.tool_live_context(target=target, max_tokens=max_tokens, format=format)
 
     def run(self, transport: str = "stdio") -> None:
         """Runs the server. Enforces official Python MCP SDK as standard."""
@@ -1662,6 +1911,57 @@ class RepoDNAMCPServer:
                     "required": ["target"],
                 },
             },
+            {
+                "name": "repodna_live_status",
+                "description": "Read-only live architecture session status, verified snapshot freshness, pending changes, and active risk count. Never starts watchers.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": ".", "description": "Local repository directory."},
+                        "format": {"type": "string", "enum": ["json", "text"], "default": "json"},
+                    },
+                    "required": ["target"],
+                },
+            },
+            {
+                "name": "repodna_live_changes",
+                "description": "Read-only recent verified working-tree architectural deltas from the active or recent live session timeline.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": ".", "description": "Local repository directory."},
+                        "limit": {"type": "integer", "default": 20},
+                        "format": {"type": "string", "enum": ["json", "text"], "default": "json"},
+                    },
+                    "required": ["target"],
+                },
+            },
+            {
+                "name": "repodna_live_alerts",
+                "description": "Read-only live architectural alerts (active, acknowledged, resolved, unknown) with evidence references.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": ".", "description": "Local repository directory."},
+                        "status": {"type": "string", "enum": ["ACTIVE", "ACKNOWLEDGED", "RESOLVED", "UNKNOWN"]},
+                        "format": {"type": "string", "enum": ["json", "text"], "default": "json"},
+                    },
+                    "required": ["target"],
+                },
+            },
+            {
+                "name": "repodna_live_context",
+                "description": "Token-budgeted read-only live architectural context with honest freshness disclosure, active risks, and recent working-tree changes.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": ".", "description": "Local repository directory."},
+                        "max_tokens": {"type": "integer", "default": 1500},
+                        "format": {"type": "string", "enum": ["markdown", "json"], "default": "markdown"},
+                    },
+                    "required": ["target"],
+                },
+            },
         ]
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -1842,6 +2142,29 @@ class RepoDNAMCPServer:
                     min_severity=arguments.get("min_severity"),
                     format=arguments.get("format", "json"),
                     force=bool(arguments.get("force", False)),
+                )
+            elif name == "repodna_live_status":
+                content = self.tool_live_status(
+                    target=target,
+                    format=arguments.get("format", "json"),
+                )
+            elif name == "repodna_live_changes":
+                content = self.tool_live_changes(
+                    target=target,
+                    limit=int(arguments.get("limit", 20)),
+                    format=arguments.get("format", "json"),
+                )
+            elif name == "repodna_live_alerts":
+                content = self.tool_live_alerts(
+                    target=target,
+                    status=arguments.get("status"),
+                    format=arguments.get("format", "json"),
+                )
+            elif name == "repodna_live_context":
+                content = self.tool_live_context(
+                    target=target,
+                    max_tokens=int(arguments.get("max_tokens", 1500)),
+                    format=arguments.get("format", "markdown"),
                 )
 
             else:
