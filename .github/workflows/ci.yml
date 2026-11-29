@@ -129,7 +129,7 @@ jobs:
       - name: Run Playwright Chromium E2E Suite
         working-directory: frontend
         run: |
-          npx playwright test e2e/intelligence-workstation.spec.ts e2e/timemachine.spec.ts e2e/advisor.spec.ts e2e/performance.spec.ts --project=chromium
+          npx playwright test e2e/intelligence-workstation.spec.ts e2e/timemachine.spec.ts e2e/advisor.spec.ts e2e/performance.spec.ts e2e/live-architecture.spec.ts --project=chromium
 
       - name: Upload E2E Design & Workstation Screenshots
         if: always()
@@ -161,9 +161,10 @@ jobs:
 
       - name: Run Performance, Incremental, Differential & Security Tests
         run: |
-          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_cache_concurrency_and_safety.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py -v
+          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_cache_concurrency_and_safety.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py backend/tests/test_live_unit.py backend/tests/test_live_integration_and_concurrency.py backend/tests/test_live_differential.py -v
 
-      - name: Verify Performance CLI Commands
+      - name: Verify Performance & Live CLI Commands
         run: |
           python -m repodna.cli.main performance report . --format json
           python -m repodna.cli.main cache stats --format json
+          python -m repodna.cli.main watch . --format jsonl --polling --duration 2.0
