@@ -151,6 +151,24 @@ class AgentIntelligenceService:
             self.quality_freshness = "fresh" if live_q_fresh != "stale" else "stale"
         else:
             self.quality_freshness = live_q_fresh
+        self._loc_engine: TaskLocalizationEngine | None = None
+
+    def _get_localization_engine(self) -> TaskLocalizationEngine:
+        """Lazily builds and reuses the snapshot-scoped TaskLocalizationEngine (BM25 + indexes)."""
+        if self._loc_engine is None:
+            self._loc_engine = TaskLocalizationEngine(
+                analysis=self.analysis,
+                indexer=self.indexer,
+                repo_id=self.repo_id,
+                snapshot_id=self.snapshot_id,
+                quality_report=self.quality_report,
+                live_changed_files=self.live_changed_files,
+                live_session_active=self.live_session_active,
+                pending_live_analysis=self.pending_live_analysis,
+                core_freshness=self.core_freshness,
+                quality_freshness=self.quality_freshness,
+            )
+        return self._loc_engine
 
     @classmethod
     def from_target(
@@ -202,19 +220,7 @@ class AgentIntelligenceService:
     ) -> TaskLocalization:
         t0 = time.perf_counter()
         task = parse_agent_task(task_text, constraints=constraints)
-        engine = TaskLocalizationEngine(
-            analysis=self.analysis,
-            indexer=self.indexer,
-            repo_id=self.repo_id,
-            snapshot_id=self.snapshot_id,
-            quality_report=self.quality_report,
-            live_changed_files=self.live_changed_files,
-            live_session_active=self.live_session_active,
-            pending_live_analysis=self.pending_live_analysis,
-            core_freshness=self.core_freshness,
-            quality_freshness=self.quality_freshness,
-        )
-        res = engine.localize(task)
+        res = self._get_localization_engine().localize(task)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         self.telemetry.record(
             AgentTelemetryEvent(
@@ -240,19 +246,7 @@ class AgentIntelligenceService:
         t0 = time.perf_counter()
         task = parse_agent_task(task_text, constraints=constraints)
         t_ret0 = time.perf_counter()
-        loc_engine = TaskLocalizationEngine(
-            analysis=self.analysis,
-            indexer=self.indexer,
-            repo_id=self.repo_id,
-            snapshot_id=self.snapshot_id,
-            quality_report=self.quality_report,
-            live_changed_files=self.live_changed_files,
-            live_session_active=self.live_session_active,
-            pending_live_analysis=self.pending_live_analysis,
-            core_freshness=self.core_freshness,
-            quality_freshness=self.quality_freshness,
-        )
-        localization = loc_engine.localize(task)
+        localization = self._get_localization_engine().localize(task)
         ret_ms = round((time.perf_counter() - t_ret0) * 1000.0, 2)
 
         t_comp0 = time.perf_counter()

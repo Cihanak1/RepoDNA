@@ -117,11 +117,12 @@ class TaskLocalizationEngine:
         if not literal_terms and not task.symbol_names:
             return "Task contains no actionable identifiers, paths, or search terms."
 
-        # Check specific domain anchors (>= 4 chars, not generic structural words)
+        # Check specific domain anchors (>= 4 chars, not generic structural words, and not the repo's own name)
+        repo_name_tokens = set(split_code_tokens(self.analysis.repo_name))
         anchors = [
             t
             for t in literal_terms
-            if len(t) >= 4 and t not in EXTENDED_GENERIC_WORDS
+            if len(t) >= 4 and t not in EXTENDED_GENERIC_WORDS and t not in repo_name_tokens
         ]
         if not anchors:
             return None
@@ -133,9 +134,10 @@ class TaskLocalizationEngine:
             or any(syn in self._repo_vocab for syn in SYNONYM_MAP.get(a, set()))
             or any(v.startswith(a) or a in v for v in self._repo_vocab if len(v) >= 4)
         ]
-        if not matched:
+        # Abstain if zero anchors match OR if many alien domain terms dominate with only 1 weak overlap
+        if not matched or (len(anchors) >= 4 and len(matched) / len(anchors) < 0.25):
             return (
-                f"No repository files or symbols matched task domain anchors ({', '.join(anchors[:5])}). "
+                f"Insufficient repository signal for task domain anchors ({', '.join(anchors[:5])}). "
                 "Abstaining honestly rather than returning unrelated hubs."
             )
         return None
