@@ -50,6 +50,9 @@ WORKSPACE_CONFIG_RELATIVE_PATHS: tuple[str, ...] = (
     "architecture.yaml",
     ".repodna/architecture.yml",
     ".repodna/architecture.yaml",
+    ".repodna/quality.yml",
+    ".repodna/quality.yaml",
+    "compile_commands.json",
 )
 
 _MAX_CONFIG_HASH_BYTES = 512 * 1024  # 512 KB cap for sidecar config hashing
@@ -112,6 +115,10 @@ def get_parser_and_grammar_fingerprint() -> str:
         f"tsg={_pkg_version('tree-sitter-typescript')}",
         f"go={_pkg_version('tree-sitter-go')}",
         f"rs={_pkg_version('tree-sitter-rust')}",
+        f"cs={_pkg_version('tree-sitter-c-sharp')}",
+        f"java={_pkg_version('tree-sitter-java')}",
+        f"c={_pkg_version('tree-sitter-c')}",
+        f"cpp={_pkg_version('tree-sitter-cpp')}",
     ]
     raw = "|".join(parts)
     _CACHED_PARSER_FP = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
