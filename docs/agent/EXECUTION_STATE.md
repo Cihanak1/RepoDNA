@@ -1,0 +1,28 @@
+# RepoDNA v0.11.0 — Execution State
+
+- **Baseline SHA:** `3787d2467d7ca777657aafeabacd1d7e74b86f61`
+- **Baseline Commits (`main`):** `177`
+- **Active Branch:** `feat/v0.11-ai-agent-intelligence`
+- **Target Release:** `v0.11.0` — AI Agent Intelligence
+- **Completed Stages:**
+  - Stage 1: Baseline Discovery & Verification (`319 passed, 1 skipped` backend; `48 passed` frontend; `34` MCP tools; Ruff/Mypy clean; Main CI `46295200382` 6/6 PASS)
+  - Stage 2: Technical Field Research (`docs/agent/BASELINE.md`, `docs/agent/RESEARCH.md`)
+- **Current Stage:** Stage 3 — Agent Intelligence Domain Model (`backend/repodna/agent/models.py`)
+- **Last Commit:** Pending commit 1
+- **Key Technical Decisions:**
+  - Shared service layer under `backend/repodna/agent/` used uniformly by MCP, CLI, and REST API.
+  - Pure deterministic local-first intelligence; zero LLM API dependency; zero repository code execution.
+  - `tiktoken` kept optional with strict exact vs. estimated disclosure and offline-safe fallback.
+  - Agent sessions decoupled from v0.9.0 Live Architecture watcher sessions; bounded SQLite persistence reusing cross-process lock protocol.
+  - All 34 existing MCP tools preserved; new agent intelligence tools added alongside opt-in tool profiles (`minimal`, `architecture`, `code-intelligence`, `full`).
+- **Remaining Tasks:**
+  - Core agent modules (`models`, `task`, `ranking`, `localization`, `repo_map`, `token_budget`, `context`, `expansion`, `deltas`, `preflight`, `patch`, `postflight`, `evidence`, `sessions`, `telemetry`, `service`)
+  - Live & Quality freshness integration
+  - MCP tools & profiles + real MCP subprocess protocol tests
+  - Antigravity setup hardening & SKILL.md synchronization
+  - CLI commands & REST API endpoints
+  - Frontend Agent Intelligence Workstation UI + Vitest + Real Browser Playwright E2E (5 viewports)
+  - 100+ task multilingual evaluation dataset (dev + held-out) & retrieval/token benchmarks
+  - Security self-review (28-question checklist), documentation suite, packaging & clean install
+  - Single PR, CI verification, standard merge commit, tag `v0.11.0`, GitHub Release
+- **Release Gate Status:** IN PROGRESS
