@@ -21,20 +21,20 @@ RepoDNA v0.8.0 introduces a local-first, zero-execution **Performance Engine** b
 | ![Performance Diagnostics](./docs/design/after/perf-advanced-1440.png) | ![Cache Settings Modal](./docs/design/after/perf-settings-dialog-1440.png) | ![Turkish Performance Telemetry](./docs/design/after/perf-turkish-1440.png) |
 
 ### Performance Engine Core Capabilities
-- **Persistent SQLite WAL Artifact Cache**: Stores content-addressable Layer-1A (AST file parse), Layer-1B (deep `SymbolIndexer` extraction), and Layer-2 (repository snapshot) artifacts outside analyzed repositories (`REPODNA_CACHE_DIR` overridable), using pure JSON + `zlib` + SHA-256 verification (zero `pickle`), 512 MB LRU quota eviction, and automatic corruption recovery.
-- **Incremental Analysis with Conservative Fallback**: Computes content SHA-256 manifest deltas and transitive reverse-dependency closures so unchanged files are reused safely; automatically falls back to full analysis with explicit `FallbackReason` telemetry on resolver config changes (`tsconfig.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`), limit changes, or parser upgrades.
+- **Persistent SQLite WAL Artifact Cache (`v2`)**: Stores content-addressable Layer-1A (AST file parse), Layer-1B (deep `SymbolIndexer` extraction), and Layer-2 (repository snapshot) artifacts outside analyzed repositories (`REPODNA_CACHE_DIR` overridable), using pure JSON + bounded streaming `zlib` decompression + SHA-256 verification (zero `pickle`), physical + logical 512 MB LRU quota enforcement, strict SQLite error classification with cross-process recovery locking, and automatic corruption self-healing.
+- **Incremental Analysis with Conservative Fallback**: Computes content SHA-256 manifest deltas, order-preserving resolver alias fingerprints, hidden/root semantic config hashes (`.repodna/architecture.yml`, `.gitignore`, `.repodnaignore`, `.mailmap`, `tsconfig.json`, `jsconfig.json`, `go.mod`, `pyproject.toml`, `package.json`), and `git status --porcelain=v2 --branch` freshness so unchanged files are reused safely without stale hits.
 - **Algorithmic Hot-Path Optimization**: Eliminates $O(R \times F)$ specifier scans in `SymbolIndexer` (~452× faster reference resolution on `colinhacks/zod`), introduces integer-indexed Tarjan SCC / Johnson cycle graph structures, and separates React Flow layout geometry from selection state in the Web UI.
-- **Verified 7-Repository Speedups** (v0.7.0 → v0.8.0 on real repositories; full methodology in [`docs/performance/BENCHMARKS.md`](./docs/performance/BENCHMARKS.md)):
+- **Verified 7-Repository Speedups** (v0.7.0 → v0.8.0 on identical pinned commit SHAs; full scope & methodology in [`docs/performance/BENCHMARKS.md`](./docs/performance/BENCHMARKS.md)):
 
 | Repository | Files / LOC | v0.7.0 E2E | v0.8.0 Cold E2E (`--no-cache`) | v0.8.0 Warm E2E | Warm Speedup | Incremental Leaf Edit |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`colinhacks/zod`** (TS) | 641 / 124,857 | `42.80 s` | **`3.14 s`** (13.64×) | **`1.14 s`** | **37.47×** | **`351.7 ms`** |
-| **`expressjs/express`** (JS) | 194 / 20,640 | `3.36 s` | **`0.79 s`** (4.24×) | **`0.31 s`** | **10.79×** | **`114.0 ms`** |
-| **`BurntSushi/ripgrep`** (Rust) | 221 / 59,537 | `2.95 s` | **`1.17 s`** (2.52×) | **`0.31 s`** | **9.46×** | **`132.2 ms`** |
-| **`RepoDNA`** (Python/TS) | 214 / 45,500+ | `3.05 s` | **`1.44 s`** (2.12×) | **`0.39 s`** | **7.79×** | **`132.1 ms`** |
-| **`go-chi/chi`** (Go) | 110 / 10,977 | `1.34 s` | **`0.46 s`** (2.90×) | **`0.18 s`** | **7.39×** | **`69.1 ms`** |
-| **`psf/requests`** (Python) | 123 / 14,660 | `1.01 s` | **`0.53 s`** (1.92×) | **`0.21 s`** | **4.72×** | **`73.4 ms`** |
-| **`pallets/flask`** (Python) | 225 / 25,359 | `1.52 s` | **`0.74 s`** (2.06×) | **`0.34 s`** | **4.48×** | **`125.3 ms`** |
+| **`colinhacks/zod`** (TS) | 641 / 124,857 | `42.80 s` | **`3.19 s`** (13.43×) | **`1.18 s`** | **36.34×** | **`373.1 ms`** |
+| **`expressjs/express`** (JS) | 194 / 20,640 | `3.36 s` | **`0.80 s`** (4.21×) | **`0.33 s`** | **10.25×** | **`111.6 ms`** |
+| **`BurntSushi/ripgrep`** (Rust) | 221 / 59,537 | `2.95 s` | **`1.16 s`** (2.55×) | **`0.32 s`** | **9.11×** | **`135.6 ms`** |
+| **`RepoDNA@v0.7.0`** (Py/TS) | 197 / 43,354 | `3.05 s` | **`1.48 s`** (2.06×) | **`0.45 s`** | **6.76×** | **`113.3 ms`** |
+| **`go-chi/chi`** (Go) | 110 / 10,977 | `1.34 s` | **`0.45 s`** (3.01×) | **`0.19 s`** | **6.94×** | **`69.6 ms`** |
+| **`psf/requests`** (Python) | 123 / 14,660 | `1.01 s` | **`0.56 s`** (1.80×) | **`0.25 s`** | **4.08×** | **`81.0 ms`** |
+| **`pallets/flask`** (Python) | 225 / 25,359 | `1.52 s` | **`0.77 s`** (1.98×) | **`0.37 s`** | **4.09×** | **`131.8 ms`** |
 
 ---
 
@@ -144,7 +144,7 @@ RepoDNA v0.5.0 has been rigorously benchmarked against independent real-world pr
 | **Context Budget Compliance**| 489 / 500 tokens | 479 / 500 tokens |
 
 ### Known Limitations & Performance Boundaries
-- **Large Repositories & Cold First-Run**: Cold end-to-end indexing of `colinhacks/zod` (641 files, 124,857 LOC, 55,287 cross-references) completes in **3.14 s** in v0.8.0 (down from `42.80 s` in v0.7.0 and `198.38 s` in v0.5.0), and warm cached re-scans complete in **1.14 s**. See [`docs/performance/BENCHMARKS.md`](./docs/performance/BENCHMARKS.md) and [`docs/performance/ARCHITECTURE.md`](./docs/performance/ARCHITECTURE.md) for full methodology and multi-repository metrics.
+- **Large Repositories & Cold First-Run**: Cold end-to-end indexing of `colinhacks/zod` (641 files, 124,857 LOC, 55,287 cross-references) completes in **3.19 s** in v0.8.0 (down from `42.80 s` in v0.7.0 and `198.38 s` in v0.5.0), and warm cached re-scans complete in **1.18 s**. See [`docs/performance/BENCHMARKS.md`](./docs/performance/BENCHMARKS.md) and [`docs/performance/ARCHITECTURE.md`](./docs/performance/ARCHITECTURE.md) for full methodology and multi-repository metrics.
 - **Dynamic Invocations**: Reflective, dynamic `eval()`, or computed calls remain classified as `UNRESOLVED` so static uncertainty is always disclosed explicitly.
 - **Static Analysis Only**: RepoDNA does not run package managers, scripts, or build steps.
 

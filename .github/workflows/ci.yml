@@ -161,7 +161,7 @@ jobs:
 
       - name: Run Performance, Incremental, Differential & Security Tests
         run: |
-          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py -v
+          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_cache_concurrency_and_safety.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py -v
 
       - name: Verify Performance CLI Commands
         run: |

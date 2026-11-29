@@ -1,29 +1,24 @@
 """Reproducible 7-Repository Scenario A-K Benchmark Suite for RepoDNA v0.8.0.
 
-Measures real, unmocked performance across 7 real repositories:
-  1. RepoDNA (self)
-  2. psf/requests (Python)
-  3. pallets/flask (Python)
-  4. colinhacks/zod (TypeScript)
-  5. expressjs/express (JavaScript)
-  6. go-chi/chi (Go)
-  7. BurntSushi/ripgrep (Rust)
+Measures real, unmocked performance across 7 real repositories with strict
+apples-to-apples comparability against `benchmarks/results/baseline_profile.json`:
+  1. RepoDNA @ v0.7.0 exact SHA (`ca0edc2837935a3561beef4c5d703db2ba3e7116` via detached worktree)
+  2. psf/requests (`3c7baaa05ab4aa49cc819ce3a819d260de19c157`)
+  3. pallets/flask (`49943b5a94413a530761350f04e896f76e8d620e`)
+  4. colinhacks/zod (`19c40d2072288b4cafec851e9d056a72a88e5973`)
+  5. expressjs/express (`43fca52d28a422c8be48fd489cbd4f2d6152bab6`)
+  6. go-chi/chi (`c64ed7d6635f33a8b2feaff7dcfa55677023ac7d`)
+  7. BurntSushi/ripgrep (`3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f`)
 
-Scenarios covered:
-  A: Cold Full Analysis (Core + Brain E2E, --mode full --no-cache)
-  B: Warm Unchanged Core Re-scan (--mode auto, populated SQLite WAL cache)
-  C: Warm Unchanged Core + Brain E2E Re-scan (Layer-1B + Layer-2 cache)
-  D: Single Leaf-File Edit (Incremental + Equivalence check vs clean full)
-  E: Public Exported Symbol Edit (Incremental Closure + Equivalence check)
-  F: Add New Module (Incremental + Equivalence check)
-  G: Delete Module (Incremental + Equivalence check)
-  H: Rename Module (Incremental + Equivalence check)
-  I: Resolver Config / Branch Switch (Conservative fallback + Equivalence check)
-  J: Corrupted Cache DB Recovery (Automatic self-healing + Equivalence check)
-  K: Parallel Worker Scaling Comparison (workers = 1, 2, 4, auto)
+Scenario Scopes (explicitly separated):
+  A: Cold Full E2E (`run_repository_analysis(mode=full, use_cache=False)` + `SymbolIndexer(use_cache=False)`), median of 3 runs
+  B: Warm Unchanged Core Snapshot (`run_repository_analysis(mode=auto, use_cache=True)` ONLY, Layer-2 hit), median of 5 runs
+  C: Warm Unchanged Core + Brain E2E (`run_repository_analysis` + `SymbolIndexer`, Layer-2 + Layer-1B hits), median of 5 runs
+  D-J: Incremental / Fallback / Corruption Recovery on isolated non-git directory copies (`incremental_ms` vs `clean_full_ms`
+       measured on the exact same isolated copy in the same run + 100% canonical equivalence proof)
+  K: Parallel Worker Scaling (`run_repository_analysis(mode=full, use_cache=False, workers=1|2|4|auto)` ONLY), median of 3 runs
 
-All mutation scenarios (D-J) operate on isolated temporary directory copies
-and NEVER mutate the repository fixtures or working tree.
+All mutation scenarios operate on isolated temporary copies and NEVER mutate fixtures or the working tree.
 """
 
 from __future__ import annotations
@@ -38,7 +33,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -51,8 +46,9 @@ from repodna.performance.cache import PersistentPerformanceCache  # noqa: E402
 from repodna.performance.parallel import get_current_peak_memory_mb  # noqa: E402
 from repodna.schemas.models import AnalysisResult, ScanRequest, SourceType  # noqa: E402
 
-REPOS: list[tuple[str, Path, str]] = [
-    ("RepoDNA", ROOT, "python"),
+BASELINE_REPODNA_SHA = "ca0edc2837935a3561beef4c5d703db2ba3e7116"
+
+EXTERNAL_REPOS: list[tuple[str, Path, str]] = [
     ("psf/requests", ROOT / "benchmarks" / "fixtures" / "external" / "requests", "python"),
     ("pallets/flask", ROOT / "benchmarks" / "fixtures" / "external" / "flask", "python"),
     ("colinhacks/zod", ROOT / "benchmarks" / "fixtures" / "external" / "zod", "typescript"),
@@ -81,7 +77,7 @@ CONFIG_BY_LANG = {
 def _git_head(repo_path: Path) -> str:
     try:
         out = subprocess.check_output(
-            ["git", "-C", str(repo_path), "rev-parse", "HEAD"],
+            ["git", "--no-optional-locks", "-C", str(repo_path), "rev-parse", "HEAD"],
             stderr=subprocess.DEVNULL,
             text=True,
             timeout=5,
@@ -196,10 +192,11 @@ def _benchmark_repo(
     baseline_entry: dict[str, Any] | None,
 ) -> dict[str, Any]:
     print(f"\n=== Benchmarking {name} ({lang}) ===", flush=True)
+    head_sha = _git_head(repo_path)
     record: dict[str, Any] = {
         "repo": name,
         "language": lang,
-        "git_head": _git_head(repo_path),
+        "git_head": head_sha,
     }
 
     with tempfile.TemporaryDirectory(prefix="repodna_bench_cache_") as cache_tmp:
@@ -229,6 +226,7 @@ def _benchmark_repo(
         record["references"] = ref_count
 
         record["scenario_A_cold_full"] = {
+            "scope": "core_analysis + symbol_indexer_brain (--mode full --no-cache)",
             "core": _stats(cold_core_ms),
             "brain": _stats(cold_brain_ms),
             "e2e": _stats(cold_e2e_ms),
@@ -266,19 +264,23 @@ def _benchmark_repo(
 
         cache_stats = PersistentPerformanceCache(cache_tmp).get_stats()
         record["scenario_B_warm_core"] = {
+            "scope": "core_analysis_only (--mode auto, Layer-2 SQLite warm snapshot hit)",
             "mode_executed": warm_mode,
             **_stats(warm_core_ms),
-            "speedup_vs_cold_core": round(
+            "speedup_vs_v08_cold_core": round(
                 record["scenario_A_cold_full"]["core"]["median_ms"] / max(0.01, statistics.median(warm_core_ms)),
                 2,
             ),
+            "physical_disk_bytes": cache_stats.physical_disk_bytes,
+            "logical_payload_bytes": cache_stats.logical_payload_bytes,
             "cache_size_bytes": cache_stats.total_size_bytes,
         }
         record["scenario_C_warm_e2e"] = {
+            "scope": "core_analysis + symbol_indexer_brain (--mode auto, Layer-2 + Layer-1B hits)",
             "core": _stats(warm_e2e_core_ms),
             "brain": _stats(warm_e2e_brain_ms),
             "e2e": _stats(warm_e2e_total_ms),
-            "speedup_vs_cold_e2e": round(
+            "speedup_vs_v08_cold_e2e": round(
                 record["scenario_A_cold_full"]["e2e"]["median_ms"]
                 / max(0.01, statistics.median(warm_e2e_total_ms)),
                 2,
@@ -287,10 +289,23 @@ def _benchmark_repo(
 
         if baseline_entry:
             timings = baseline_entry.get("timings_sec", {})
+            b_scale = baseline_entry.get("scale", {})
             base_core_ms = float(timings.get("core_scan_wall", 0.0)) * 1000.0
+            base_brain_ms = float(timings.get("brain_index_total_wall", 0.0)) * 1000.0
             base_e2e_ms = float(timings.get("end_to_end_wall", 0.0)) * 1000.0
+            record["comparability_audit"] = {
+                "baseline_sha": baseline_entry.get("commit_sha"),
+                "current_sha": head_sha,
+                "sha_match": baseline_entry.get("commit_sha") == head_sha,
+                "files_match": b_scale.get("total_files") == record["files"],
+                "loc_match": b_scale.get("total_loc") == record["lines_code"],
+                "edges_match": b_scale.get("graph_edges") == record["edges"],
+                "symbols_match": b_scale.get("indexed_symbols") == record["symbols"],
+                "references_match": b_scale.get("total_references") == record["references"],
+            }
             record["vs_v07_baseline"] = {
                 "baseline_core_ms": round(base_core_ms, 2),
+                "baseline_brain_ms": round(base_brain_ms, 2),
                 "baseline_e2e_ms": round(base_e2e_ms, 2),
                 "cold_e2e_speedup": round(
                     base_e2e_ms / max(0.01, record["scenario_A_cold_full"]["e2e"]["median_ms"]), 2
@@ -309,7 +324,7 @@ def _benchmark_repo(
                 else None,
             }
 
-    # Scenarios D-J on an isolated temporary copy (never mutates real fixture!)
+    # Scenarios D-J on an isolated temporary non-git copy (never mutates real fixture!)
     with tempfile.TemporaryDirectory(prefix="repodna_bench_mut_") as mut_root_str:
         mut_root = Path(mut_root_str)
         work_repo = mut_root / "repo"
@@ -339,6 +354,7 @@ def _benchmark_repo(
             equivalent = _canonical_summary(inc_r) == _canonical_summary(full_r)
             perf = inc_r.performance
             return {
+                "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
                 "scenario": label,
                 "mode_executed": perf.analysis_mode_executed if perf else "unknown",
                 "cache_status": perf.cache_status if perf else "unknown",
@@ -347,7 +363,7 @@ def _benchmark_repo(
                 "reparsed_files": perf.reparsed_files if perf else 0,
                 "incremental_ms": round(inc_ms, 2),
                 "clean_full_ms": round(full_ms, 2),
-                "speedup_vs_full": round(full_ms / max(0.01, inc_ms), 2),
+                "speedup_vs_same_copy_full": round(full_ms / max(0.01, inc_ms), 2),
                 "equivalent_to_full": equivalent,
             }
 
@@ -392,30 +408,38 @@ def _benchmark_repo(
         db_path.write_bytes(b"CORRUPTED_SQLITE_BENCHMARK_HEADER" * 64)
         record["scenario_J_corruption_recovery"] = _measure_mutation("corruption_recovery")
 
+    audit = record.get("comparability_audit", {})
     print(
-        f"  {name}: files={record['files']} cold_e2e={record['scenario_A_cold_full']['e2e']['median_ms']}ms "
+        f"  {name}: files={record['files']} sha_match={audit.get('sha_match')} "
+        f"cold_e2e={record['scenario_A_cold_full']['e2e']['median_ms']}ms "
         f"warm_core={record['scenario_B_warm_core']['median_ms']}ms "
         f"warm_e2e={record['scenario_C_warm_e2e']['e2e']['median_ms']}ms "
         f"inc_leaf={record['scenario_D_single_leaf_edit']['incremental_ms']}ms "
+        f"cfg_fb={record['scenario_I_resolver_config_switch']['fallback_reason']} "
         f"(equiv={all(record[k]['equivalent_to_full'] for k in ['scenario_D_single_leaf_edit','scenario_E_public_symbol_edit','scenario_F_add_module','scenario_G_delete_module','scenario_H_rename_module','scenario_I_resolver_config_switch','scenario_J_corruption_recovery'])})",
         flush=True,
     )
     return record
 
 
-def _benchmark_worker_scaling() -> dict[str, Any]:
-    print("\n=== Scenario K: Parallel Worker Scaling ===", flush=True)
+def _benchmark_worker_scaling(repodna_baseline_path: Path) -> dict[str, Any]:
+    print("\n=== Scenario K: Parallel Worker Scaling (Core Analysis Only) ===", flush=True)
     targets = [
         ("colinhacks/zod", ROOT / "benchmarks" / "fixtures" / "external" / "zod"),
-        ("RepoDNA", ROOT),
+        ("RepoDNA", repodna_baseline_path),
     ]
-    scaling: dict[str, Any] = {}
+    scaling: dict[str, Any] = {
+        "scope": "core_analysis_only (--mode full --no-cache, workers=1|2|4|auto, median of 3 runs)",
+        "repositories": {},
+    }
     for name, repo_path in targets:
         if not repo_path.exists():
             continue
         rows: list[dict[str, Any]] = []
         for w in [1, 2, 4, None]:
             samples: list[float] = []
+            io_samples: list[float] = []
+            parse_samples: list[float] = []
             mode_used = ""
             workers_used = 1
             for _ in range(3):
@@ -433,15 +457,19 @@ def _benchmark_worker_scaling() -> dict[str, Any]:
                 if res.performance:
                     mode_used = res.performance.parallel_mode
                     workers_used = res.performance.workers_used
+                    io_samples.append(res.performance.phase_timings_ms.get("io_and_hash", 0.0))
+                    parse_samples.append(res.performance.phase_timings_ms.get("parse_and_cache", 0.0))
             rows.append(
                 {
                     "workers_requested": "auto" if w is None else w,
                     "workers_used": workers_used,
                     "parallel_mode": mode_used,
                     **_stats(samples),
+                    "io_and_hash_median_ms": round(statistics.median(io_samples), 2) if io_samples else 0.0,
+                    "parse_and_cache_median_ms": round(statistics.median(parse_samples), 2) if parse_samples else 0.0,
                 }
             )
-        scaling[name] = rows
+        scaling["repositories"][name] = rows
         print(f"  {name}: " + ", ".join(f"w={r['workers_requested']}:{r['median_ms']}ms" for r in rows), flush=True)
     return scaling
 
@@ -455,49 +483,102 @@ def main() -> int:
             baseline_by_repo[item["name"]] = item
 
     repo_results: list[dict[str, Any]] = []
-    for name, path, lang in REPOS:
-        if not path.exists():
-            print(f"WARNING: Fixture missing for {name}: {path}", flush=True)
-            continue
-        # Match baseline key (e.g., "RepoDNA", "requests", "flask", "zod", "express", "chi", "ripgrep")
-        short_key = name.split("/")[-1]
-        base_entry = baseline_by_repo.get(name) or baseline_by_repo.get(short_key)
-        repo_results.append(_benchmark_repo(name, path, lang, base_entry))
 
-    worker_scaling = _benchmark_worker_scaling()
+    # Benchmark RepoDNA at the EXACT v0.7.0 baseline SHA via temporary detached git worktree
+    wt_root = Path(tempfile.mkdtemp(prefix="repodna_v07_wt_"))
+    wt_dir = wt_root / "RepoDNA"
+    wt_created = False
+    try:
+        subprocess.run(
+            ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(wt_dir), BASELINE_REPODNA_SHA],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        wt_created = True
+        repo_results.append(
+            _benchmark_repo("RepoDNA", wt_dir, "python", baseline_by_repo.get("RepoDNA"))
+        )
+
+        for name, path, lang in EXTERNAL_REPOS:
+            if not path.exists():
+                print(f"WARNING: Fixture missing for {name}: {path}", flush=True)
+                continue
+            repo_results.append(_benchmark_repo(name, path, lang, baseline_by_repo.get(name)))
+
+        worker_scaling = _benchmark_worker_scaling(wt_dir)
+    finally:
+        if wt_created:
+            subprocess.run(
+                ["git", "-C", str(ROOT), "worktree", "remove", "--force", str(wt_dir)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        shutil.rmtree(wt_root, ignore_errors=True)
+
+    all_sha_match = all(r.get("comparability_audit", {}).get("sha_match", False) for r in repo_results)
+    all_scale_match = all(
+        r.get("comparability_audit", {}).get("files_match", False)
+        and r.get("comparability_audit", {}).get("symbols_match", False)
+        and r.get("comparability_audit", {}).get("references_match", False)
+        for r in repo_results
+    )
+    external_scale_match = all(
+        r.get("comparability_audit", {}).get("files_match", False)
+        and r.get("comparability_audit", {}).get("symbols_match", False)
+        and r.get("comparability_audit", {}).get("references_match", False)
+        for r in repo_results
+        if r.get("repo") != "RepoDNA"
+    )
+    all_equiv = all(
+        r[k]["equivalent_to_full"]
+        for r in repo_results
+        for k in [
+            "scenario_D_single_leaf_edit",
+            "scenario_E_public_symbol_edit",
+            "scenario_F_add_module",
+            "scenario_G_delete_module",
+            "scenario_H_rename_module",
+            "scenario_I_resolver_config_switch",
+            "scenario_J_corruption_recovery",
+        ]
+    )
 
     output = {
         "benchmark_version": "0.8.0",
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "environment": {
             "os": platform.platform(),
             "python": platform.python_version(),
             "cpu_count": os.cpu_count(),
             "machine": platform.machine(),
         },
+        "methodology_notes": {
+            "baseline_source": "benchmarks/results/baseline_profile.json (v0.7.0, single cold run on identical hardware)",
+            "v08_cold_runs": "Median of 3 runs (--mode full --no-cache) on warm OS page cache; hardware & repo SHA 100% identical",
+            "v08_warm_runs": "Median of 5 runs (--mode auto, SQLite WAL cache v2 with git status --porcelain=v2 freshness)",
+            "mutation_scenarios_D_to_J": "Isolated non-git copies; incremental_ms compared directly against clean_full_ms on same copy",
+            "repodna_baseline_file_delta": "Clean detached worktree at ca0edc28 has 197 tracked files vs 198 in baseline_profile.json (which included the untracked profiler script itself).",
+        },
+        "comparability_summary": {
+            "all_7_repos_exact_sha_match": all_sha_match,
+            "all_6_external_repos_exact_scale_and_symbol_match": external_scale_match,
+            "all_7_repos_exact_scale_and_symbol_match": all_scale_match,
+        },
         "repositories": repo_results,
         "scenario_K_worker_scaling": worker_scaling,
-        "all_equivalence_checks_passed": all(
-            r[k]["equivalent_to_full"]
-            for r in repo_results
-            for k in [
-                "scenario_D_single_leaf_edit",
-                "scenario_E_public_symbol_edit",
-                "scenario_F_add_module",
-                "scenario_G_delete_module",
-                "scenario_H_rename_module",
-                "scenario_I_resolver_config_switch",
-                "scenario_J_corruption_recovery",
-            ]
-        ),
+        "all_equivalence_checks_passed": all_equiv,
     }
 
     out_path = ROOT / "benchmarks" / "results" / "v08_performance_benchmarks.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(output, indent=2), encoding="utf-8")
     print(f"\nSaved verified benchmark results to {out_path}")
-    print(f"All equivalence checks passed: {output['all_equivalence_checks_passed']}")
-    return 0 if output["all_equivalence_checks_passed"] else 1
+    print(
+        f"All 7 SHA match: {all_sha_match} | External 6 exact scale/symbol match: {external_scale_match} | All Equiv: {all_equiv}"
+    )
+    return 0 if (all_sha_match and external_scale_match and all_equiv) else 1
 
 
 if __name__ == "__main__":

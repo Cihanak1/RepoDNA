@@ -4,9 +4,9 @@
 
 | Verification Layer | Command | Result |
 | :--- | :--- | :--- |
-| **Backend Pytest Suite** | `python -m pytest -v` | **265 passed, 1 OS-conditional skipped (Windows symlink privilege; active on Linux/macOS CI)** |
+| **Backend Pytest Suite** | `python -m pytest -v` | **282 passed, 1 OS-conditional skipped (Windows symlink privilege; active on Linux/macOS CI)** |
 | **Backend Ruff Linter** | `python -m ruff check backend` | **0 warnings / 0 errors** |
-| **Backend Mypy Typecheck** | `python -m mypy backend` | **0 errors across 116 source files** |
+| **Backend Mypy Typecheck** | `python -m mypy backend` | **0 errors across 117 source files** |
 | **Frontend TypeScript** | `npm run typecheck` | **0 errors** |
 | **Frontend ESLint** | `npm run lint` (`--max-warnings 0`) | **0 warnings / 0 errors** |
 | **Frontend Vitest Unit Tests** | `npm test` | **41 passed (7 test files)** |
@@ -21,12 +21,13 @@
 ## 2. New Test Suites Added in v0.8.0
 
 1. [`backend/tests/test_performance_cache.py`](../../backend/tests/test_performance_cache.py) — 10 tests covering SQLite WAL persistence, Layer-1A/1B/2 roundtrips, schema version invalidation, LRU quota eviction, corrupted blob recovery, corrupted DB rebuild, and workspace isolation.
-2. [`backend/tests/test_incremental_and_parallel.py`](../../backend/tests/test_incremental_and_parallel.py) — 11 tests covering snapshot delta computation, transitive reverse-dependency closure, conservative fallback triggers, thread-local Tree-sitter parser safety, and bounded parallel equivalence.
-3. [`backend/tests/test_performance_api_cli_mcp.py`](../../backend/tests/test_performance_api_cli_mcp.py) — 12 tests covering FastAPI in-flight job coalescing, `/api/cache/stats`, `/api/cache/clear`, `/api/analyses/{id}/performance`, CLI `analyze --mode --no-cache --workers`, `cache stats/clear`, `performance report`, and MCP 23-tool + stdout cleanliness + `snapshot_freshness`.
-4. [`backend/tests/test_differential_equivalence.py`](../../backend/tests/test_differential_equivalence.py) — 4 multi-step seeded PRNG mutation suites (3 Python seeds + TypeScript) verifying 100% Core + Brain semantic equivalence across adds, edits, public symbol mutations, cycles, deletes, renames, same-mtime edits, CRLF changes, and resolver config changes.
-5. [`backend/tests/test_performance_security.py`](../../backend/tests/test_performance_security.py) — 8 adversarial security tests covering zero-`pickle` AST check, symlink escape prevention, tampered blob/DB recovery, cross-repo isolation, scan-limit isolation, cancellation atomicity, unwritable cache degradation, and zero secret leakage.
-6. [`frontend/src/__tests__/performance-workstation.test.tsx`](../../frontend/src/__tests__/performance-workstation.test.tsx) — 5 tests covering Simple/Advanced mode telemetry, TR/EN localization, Guardrails cache management modal, error feedback, and geometry-separated graph layout stability.
-7. [`frontend/e2e/performance.spec.ts`](../../frontend/e2e/performance.spec.ts) — Real Chromium E2E against live FastAPI + Vite verifying Cold -> Warm -> Incremental -> TR/EN switch -> Modal Cache Clear -> Full re-scan, WCAG 2.2 AA compliance, and 5-viewport zero-overflow checks (`1920x1080`, `1440x900`, `1366x768`, `768x1024`, `390x844`).
+2. [`backend/tests/test_cache_concurrency_and_safety.py`](../../backend/tests/test_cache_concurrency_and_safety.py) — 7 tests covering SQLite error code classification (`SQLITE_CORRUPT`/`SQLITE_NOTADB` vs `SQLITE_BUSY`/`SQLITE_LOCKED`/operational errors), real `spawn` multiprocessing `BEGIN EXCLUSIVE` lock contention, cross-process recovery lock coordination, 3-process concurrent reader/writer stress, bounded streaming zlib decompression (zip-bomb, truncated, malformed, checksum mismatch), and physical disk quota enforcement with honest logical vs physical stats.
+3. [`backend/tests/test_incremental_and_parallel.py`](../../backend/tests/test_incremental_and_parallel.py) — 11 tests covering snapshot delta computation, transitive reverse-dependency closure, conservative fallback triggers, thread-local Tree-sitter parser safety, and bounded parallel equivalence.
+4. [`backend/tests/test_performance_api_cli_mcp.py`](../../backend/tests/test_performance_api_cli_mcp.py) — 12 tests covering FastAPI in-flight job coalescing, `/api/cache/stats`, `/api/cache/clear`, `/api/analyses/{id}/performance`, CLI `analyze --mode --no-cache --workers`, `cache stats/clear`, `performance report`, and MCP 23-tool + stdout cleanliness + `snapshot_freshness`.
+5. [`backend/tests/test_differential_equivalence.py`](../../backend/tests/test_differential_equivalence.py) — 14 tests covering 3 seeded PRNG Python mutation suites, TypeScript mutation suite, order-sensitive `tsconfig.json` alias priority swapping, 7 hidden/root config file freshness regressions (`.repodna/architecture.yml`, `.gitignore`, `.repodnaignore`, `.mailmap`, `jsconfig.json`, `go.mod`, `pyproject.toml`), same-SHA Git branch switch & dirty-state freshness, and cache schema v1 → v2 migration.
+6. [`backend/tests/test_performance_security.py`](../../backend/tests/test_performance_security.py) — 8 adversarial security tests covering zero-`pickle` AST check, symlink escape prevention, tampered blob/DB recovery, cross-repo isolation, scan-limit isolation, cancellation atomicity, unwritable cache degradation, and zero secret leakage.
+7. [`frontend/src/__tests__/performance-workstation.test.tsx`](../../frontend/src/__tests__/performance-workstation.test.tsx) — 5 tests covering Simple/Advanced mode telemetry, TR/EN localization, Guardrails cache management modal (physical disk + logical payload display), error feedback, and geometry-separated graph layout stability.
+8. [`frontend/e2e/performance.spec.ts`](../../frontend/e2e/performance.spec.ts) — Real Chromium E2E against live FastAPI + Vite verifying Cold -> Warm -> Incremental -> TR/EN switch -> Modal Cache Clear -> Full re-scan, WCAG 2.2 AA compliance, and 5-viewport zero-overflow checks (`1920x1080`, `1440x900`, `1366x768`, `768x1024`, `390x844`).
 
 ---
 

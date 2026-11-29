@@ -8,9 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - **Performance Engine (`repodna.performance`)**:
-  - Persistent SQLite WAL content-addressable cache (`PersistentPerformanceCache`) stored strictly outside analyzed repositories (`REPODNA_CACHE_DIR` overridable) using pure JSON + `zlib` + SHA-256 verification (zero `pickle`), 512 MB LRU quota eviction, schema version invalidation, and automatic corruption self-healing.
+  - Persistent SQLite WAL content-addressable cache (`PersistentPerformanceCache`, schema v2) stored strictly outside analyzed repositories (`REPODNA_CACHE_DIR` overridable) using pure JSON + bounded streaming `zlib` decompression + SHA-256 verification (zero `pickle`), physical + logical 512 MB LRU quota enforcement with WAL checkpointing and controlled compaction, strict SQLite error classification (`SQLITE_CORRUPT`/`SQLITE_NOTADB` vs transient lock contention/operational errors), cross-process recovery locking, and automatic corruption self-healing.
   - Layer-1A per-file parse cache (`file_artifacts`), Layer-1B deep `SymbolIndexer` extraction cache (`brain_artifacts`), and Layer-2 full repository snapshot cache (`repo_snapshots`).
-  - Incremental Analysis Engine (`compute_snapshot_delta`, `compute_affected_closure`, `decide_execution_plan`) with content SHA-256 manifest hashing, transitive reverse-dependency closure, and conservative full-analysis fallback with machine-readable `FallbackReason`.
+  - Incremental Analysis Engine (`compute_snapshot_delta`, `compute_affected_closure`, `decide_execution_plan`) with content SHA-256 manifest hashing, order-preserving resolver alias fingerprinting, hidden/root workspace config hashing (`.repodna/architecture.yml`, `.gitignore`, `.repodnaignore`, `.mailmap`, `tsconfig.json`, `jsconfig.json`, `go.mod`, `pyproject.toml`, `package.json`), single-call `git status --porcelain=v2 --branch` freshness binding, transitive reverse-dependency closure, and conservative full-analysis fallback with machine-readable `FallbackReason`.
   - Empirically calibrated bounded parallelism (`read_and_hash_files_parallel` via `ThreadPoolExecutor`, `parse_files_bounded` via thread-local Tree-sitter parsers or coarse-batched `ProcessPoolExecutor` above threshold).
 - **Performance API, CLI & MCP Integration**:
   - FastAPI endpoints: `GET /api/cache/stats`, `POST /api/cache/clear`, `GET /api/analyses/{analysis_id}/performance`, plus in-flight duplicate scan job coalescing and live `ScanProgress` cache/reused/reparsed telemetry.
@@ -26,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Complete performance documentation under `docs/performance/` (`BASELINE.md`, `RESEARCH.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `CACHE.md`, `FAILURE-MODES.md`, `VALIDATION.md`, `RELEASE-GATE.md`) and `docs/design/ADR-003-PERFORMANCE-ENGINE.md`.
 
 ### Changed
-- **Symbol & Cross-Reference Resolution (`repodna.brain.indexer`, `extractor`, `evidence`)**: Eliminated $O(R \times F)$ linear `Path.stem` scans via pre-built $O(1)$ stem indexes, memoized module specifier resolution, and Pydantic v2 Rust `TypeAdapter` cache hydration — cutting `colinhacks/zod` cold E2E from `42.80 s` to **`3.14 s`** (**13.64×**) and warm E2E to **`1.14 s`** (**37.47×**).
+- **Symbol & Cross-Reference Resolution (`repodna.brain.indexer`, `extractor`, `evidence`)**: Eliminated $O(R \times F)$ linear `Path.stem` scans via pre-built $O(1)$ stem indexes, memoized module specifier resolution, and Pydantic v2 Rust `TypeAdapter` cache hydration — cutting `colinhacks/zod` cold E2E from `42.80 s` to **`3.19 s`** (**13.43×**) and warm E2E to **`1.18 s`** (**36.34×**).
 - **Graph Engine (`repodna.graph.engine`)**: Added integer-indexed `GraphIndex` adjacency structures for Tarjan SCC, weakly connected components, and Johnson cycle enumeration.
 - **Deterministic JSON Exporter (`repodna.reports.exporter`)**: Normalized volatile `performance` telemetry under `deterministic=True` so repeated exports remain byte-for-byte identical across cold, warm, and incremental runs.
 

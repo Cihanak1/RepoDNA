@@ -4,8 +4,8 @@
 | :--- | :--- | :---: | :--- |
 | **Correctness** | 100% semantic equivalence between warm/incremental and clean `--no-cache` full analysis | **PASS** | `test_differential_equivalence.py` (3 Python seeds + TS) + 49/49 benchmark mutation checks |
 | **Correctness** | Deterministic JSON export remains byte-for-byte identical across cold, warm, and incremental runs | **PASS** | `test_comprehensive_scenarios.py::test_15_deterministic_export` |
-| **Performance** | Verified multi-repo speedup across 7 real open-source repos (Python, TS, JS, Go, Rust) | **PASS** | `colinhacks/zod` 13.64× cold / 37.47× warm E2E; all 7 repos faster cold, warm, and incremental (`BENCHMARKS.md`) |
-| **Cache Hygiene** | Persistent SQLite WAL cache stored strictly outside analyzed repositories with 512 MB LRU quota | **PASS** | `CACHE.md`, `test_performance_cache.py` |
+| **Performance** | Verified apples-to-apples multi-repo speedup across 7 real open-source repos on identical pinned commit SHAs | **PASS** | `colinhacks/zod` 13.43× cold / 36.34× warm E2E; all 7 repos faster cold, warm, and incremental (`BENCHMARKS.md`) |
+| **Cache Hygiene & Safety** | SQLite WAL v2 outside repo, strict error classification (`SQLITE_CORRUPT`/`NOTADB` only), cross-process recovery lock, physical + logical 512 MB quota, bounded streaming zlib | **PASS** | `CACHE.md`, `FAILURE-MODES.md`, `test_performance_cache.py`, `test_cache_concurrency_and_safety.py` |
 | **Resilience** | Automatic recovery from corrupted SQLite DB, tampered blobs, unwritable paths, and mid-scan cancellation | **PASS** | `FAILURE-MODES.md`, `test_performance_security.py`, Benchmark Scenario J |
 | **Security** | Zero untrusted code execution, zero `pickle`/unsafe deserializers, symlink & cross-repo isolation | **PASS** | `test_performance_security.py`, `SECURITY.md` |
 | **Compatibility** | Backward-compatible API, CLI, JSON/HTML exports, and all 23 MCP tools with clean stdout | **PASS** | `test_performance_api_cli_mcp.py`, `test_mcp_and_skills.py` |

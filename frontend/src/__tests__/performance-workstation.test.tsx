@@ -222,8 +222,12 @@ describe('Performance Engine Workstation UI', () => {
     const mockStats: CacheStatsReport = {
       cache_dir: 'C:/cache/repodna',
       db_path: 'C:/cache/repodna/cache.sqlite3',
-      schema_version: 1,
+      schema_version: 2,
       total_size_bytes: 2 * 1024 * 1024,
+      physical_disk_bytes: 2 * 1024 * 1024,
+      logical_payload_bytes: 1.25 * 1024 * 1024,
+      wal_size_bytes: 0,
+      free_pages_bytes: 0,
       quota_bytes: 512 * 1024 * 1024,
       usage_pct: 0.4,
       total_file_artifacts: 120,
@@ -236,6 +240,8 @@ describe('Performance Engine Workstation UI', () => {
     const emptyStats: CacheStatsReport = {
       ...mockStats,
       total_size_bytes: 0,
+      physical_disk_bytes: 0,
+      logical_payload_bytes: 0,
       usage_pct: 0,
       total_file_artifacts: 0,
       total_brain_artifacts: 0,
@@ -292,7 +298,9 @@ describe('Performance Engine Workstation UI', () => {
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(screen.getByTestId('cache-stats-summary')).toHaveTextContent('2 snaps • 120 files • 2.00 MB (0.4%)');
+      expect(screen.getByTestId('cache-stats-summary')).toHaveTextContent(
+        '2 snaps • 120 files • 2.00 MB (1.25 MB payload) (0.4%)'
+      );
     });
 
     fireEvent.change(screen.getByTestId('perf-mode-select'), { target: { value: 'full' } });
@@ -308,7 +316,9 @@ describe('Performance Engine Workstation UI', () => {
     await waitFor(() => {
       expect(clearSpy).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('cache-clear-status')).toHaveTextContent('Cache cleared (242 entries removed).');
-      expect(screen.getByTestId('cache-stats-summary')).toHaveTextContent('0 snaps • 0 files • 0.00 MB (0%)');
+      expect(screen.getByTestId('cache-stats-summary')).toHaveTextContent(
+        '0 snaps • 0 files • 0.00 MB (0.00 MB payload) (0%)'
+      );
     });
   });
 
