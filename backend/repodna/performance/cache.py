@@ -10,6 +10,7 @@ Guarantees:
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import hashlib
 import logging
@@ -19,9 +20,9 @@ import sys
 import threading
 import time
 import zlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from repodna.performance.identity import (
     CACHE_SCHEMA_VERSION,
@@ -39,8 +40,109 @@ from repodna.schemas.models import AnalysisResult
 logger = logging.getLogger("repodna.performance.cache")
 
 DEFAULT_QUOTA_BYTES = 512 * 1024 * 1024  # 512 MB
+MIN_QUOTA_BYTES = 64 * 1024  # 64 KB floor (allows deterministic small-quota testing)
 _BUSY_TIMEOUT_MS = 5000
+_TRANSIENT_RETRY_ATTEMPTS = 3
 _SQLITE_CHUNK = 400
+
+_T = TypeVar("_T")
+
+# Primary SQLite error codes (extended codes mask to primary via `code & 0xFF`)
+_SQLITE_CORRUPT_PRIMARY = frozenset(
+    {
+        getattr(sqlite3, "SQLITE_CORRUPT", 11),
+        getattr(sqlite3, "SQLITE_NOTADB", 26),
+    }
+)
+_SQLITE_TRANSIENT_PRIMARY = frozenset(
+    {
+        getattr(sqlite3, "SQLITE_BUSY", 5),
+        getattr(sqlite3, "SQLITE_LOCKED", 6),
+        getattr(sqlite3, "SQLITE_PROTOCOL", 15),
+    }
+)
+
+
+def classify_sqlite_error(exc: Exception) -> str:
+    """
+    Classify a database exception into one of three disjoint operational categories:
+    - "corrupt": Verified SQLite corruption or non-database file (SQLITE_CORRUPT, SQLITE_NOTADB).
+    - "transient": Temporary contention / lock conflict (SQLITE_BUSY, SQLITE_LOCKED, SQLITE_PROTOCOL).
+    - "operational": Non-corruption I/O, permission, disk-full, read-only, or other errors
+      (SQLITE_READONLY, SQLITE_FULL, SQLITE_IOERR, SQLITE_CANTOPEN, etc.).
+
+    Never classifies transient or operational errors as corruption.
+    """
+    if not isinstance(exc, sqlite3.Error):
+        return "operational"
+
+    raw_code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(raw_code, int):
+        primary_code = raw_code & 0xFF
+        if primary_code in _SQLITE_CORRUPT_PRIMARY:
+            return "corrupt"
+        if primary_code in _SQLITE_TRANSIENT_PRIMARY:
+            return "transient"
+        return "operational"
+
+    msg = str(exc).lower()
+    if "file is not a database" in msg or "database disk image is malformed" in msg or "malformed" in msg:
+        return "corrupt"
+    if "database is locked" in msg or "database table is locked" in msg or "database schema is locked" in msg:
+        return "transient"
+    return "operational"
+
+
+@contextlib.contextmanager
+def _cross_process_recovery_lock(lock_path: Path) -> Iterator[bool]:
+    """
+    Acquire a non-blocking cross-process advisory file lock for SQLite recovery.
+    Yields True if the lock was acquired, False if another process holds it or locking failed.
+    """
+    fd: int | None = None
+    locked = False
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        if sys.platform == "win32":
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                locked = True
+            except OSError:
+                locked = False
+        else:
+            import fcntl
+
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+            except OSError:
+                locked = False
+        yield locked
+    except OSError:
+        yield False
+    finally:
+        if fd is not None:
+            if locked:
+                try:
+                    if sys.platform == "win32":
+                        import msvcrt
+
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    else:
+                        import fcntl
+
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def _restrict_permissions(path: Path, is_dir: bool = False) -> None:
@@ -80,27 +182,37 @@ class PersistentPerformanceCache:
         self,
         cache_dir: Path | str | None = None,
         quota_bytes: int = DEFAULT_QUOTA_BYTES,
+        busy_timeout_ms: int = _BUSY_TIMEOUT_MS,
     ) -> None:
         self.cache_dir = Path(cache_dir).resolve() if cache_dir is not None else get_default_cache_dir()
         self.db_path = self.cache_dir / "repodna_perf_cache.sqlite3"
-        self.quota_bytes = max(1024 * 1024, int(quota_bytes))
+        self.recovery_lock_path = self.cache_dir / "repodna_perf_cache.recovery.lock"
+        self.quota_bytes = max(MIN_QUOTA_BYTES, int(quota_bytes))
+        self.busy_timeout_ms = max(25, int(busy_timeout_ms))
         self._lock = threading.Lock()
         self._corrupted_recovered = 0
+        self._transient_degradations = 0
         self._disabled = False
+        self._last_compaction_at = 0.0
         self._ensure_initialized()
 
     @property
     def corrupted_entries_recovered(self) -> int:
         return self._corrupted_recovered
 
-    def _connect(self) -> sqlite3.Connection:
+    @property
+    def transient_degradations(self) -> int:
+        return self._transient_degradations
+
+    def _connect(self, *, timeout_ms: int | None = None) -> sqlite3.Connection:
+        eff_timeout_ms = self.busy_timeout_ms if timeout_ms is None else max(10, int(timeout_ms))
         conn = sqlite3.connect(
             str(self.db_path),
-            timeout=_BUSY_TIMEOUT_MS / 1000.0,
+            timeout=eff_timeout_ms / 1000.0,
             isolation_level=None,  # Explicit transaction control (BEGIN IMMEDIATE)
         )
         try:
-            conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS};")
+            conn.execute(f"PRAGMA busy_timeout = {eff_timeout_ms};")
             conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute("PRAGMA synchronous = NORMAL;")
             conn.execute("PRAGMA foreign_keys = ON;")
@@ -110,14 +222,45 @@ class PersistentPerformanceCache:
             raise
         return conn
 
+    def _run_with_transient_retry(self, operation: Callable[[], _T]) -> _T:
+        """Execute a SQLite operation with bounded backoff retries on transient lock contention."""
+        delay = 0.02
+        for attempt in range(_TRANSIENT_RETRY_ATTEMPTS):
+            try:
+                return operation()
+            except sqlite3.Error as exc:
+                if classify_sqlite_error(exc) == "transient" and attempt < _TRANSIENT_RETRY_ATTEMPTS - 1:
+                    time.sleep(delay)
+                    delay = min(0.15, delay * 2.0)
+                    continue
+                raise
+        raise RuntimeError("Unreachable retry loop exit")
+
     def _ensure_initialized(self) -> None:
         with self._lock:
             try:
                 self.cache_dir.mkdir(parents=True, exist_ok=True)
                 _restrict_permissions(self.cache_dir, is_dir=True)
-                self._init_schema_locked()
-            except sqlite3.DatabaseError:
-                self._recover_corrupted_database_locked()
+                self._run_with_transient_retry(self._init_schema_locked)
+            except sqlite3.Error as exc:
+                kind = classify_sqlite_error(exc)
+                if kind == "corrupt":
+                    self._recover_corrupted_database_locked()
+                elif kind == "transient":
+                    # Healthy DB is actively locked by another process: NEVER delete it!
+                    self._transient_degradations += 1
+                    logger.warning(
+                        "Persistent cache initialization deferred due to active SQLite contention (%s); "
+                        "preserving existing database.",
+                        getattr(exc, "sqlite_errorname", exc),
+                    )
+                else:
+                    logger.warning(
+                        "Persistent cache disabled due to non-corruption SQLite operational error (%s): %s",
+                        getattr(exc, "sqlite_errorname", type(exc).__name__),
+                        exc,
+                    )
+                    self._disabled = True
             except OSError as exc:
                 logger.warning("Persistent cache disabled due to filesystem error: %s", exc)
                 self._disabled = True
@@ -226,34 +369,144 @@ class PersistentPerformanceCache:
         finally:
             conn.close()
 
-    def _recover_corrupted_database_locked(self) -> None:
-        """Safely rebuild a corrupted SQLite database without affecting user source files."""
-        self._corrupted_recovered += 1
-        logger.warning("Corrupted RepoDNA cache database detected at %s; rebuilding cleanly.", self.db_path)
-        gc.collect()
-        for suffix in ("", "-wal", "-shm"):
-            p = Path(f"{self.db_path}{suffix}")
-            for attempt in range(3):
-                try:
-                    if p.exists():
-                        p.unlink()
-                    break
-                except OSError:
-                    if attempt < 2:
-                        time.sleep(0.02 * (attempt + 1))
+    def _verify_corruption_and_no_active_users_locked(self) -> str:
+        """
+        Re-verify database integrity before destructive recovery.
+        Returns:
+          - "corrupt_idle": Confirmed SQLite corruption/NOTADB and no active reader/writer holds DB.
+          - "healthy": Database is healthy (e.g., already recovered by another process).
+          - "busy_or_operational": Active SQLite lock holder or non-corruption operational error; MUST NOT unlink.
+        """
+        if not self.db_path.exists():
+            return "healthy"
         try:
-            self._init_schema_locked()
-            self._disabled = False
-        except Exception as exc:
-            logger.warning("Failed to rebuild cache database; disabling cache for session: %s", exc)
-            self._disabled = True
+            if self.db_path.stat().st_size == 0:
+                return "healthy"
+        except OSError:
+            return "busy_or_operational"
 
-    def _handle_db_error(self, exc: Exception) -> None:
-        if isinstance(exc, sqlite3.DatabaseError):
+        probe_conn: sqlite3.Connection | None = None
+        try:
+            probe_conn = sqlite3.connect(
+                str(self.db_path),
+                timeout=0.05,
+                isolation_level=None,
+            )
+            probe_conn.execute("PRAGMA busy_timeout = 50;")
+            # BEGIN EXCLUSIVE fails with SQLITE_BUSY if ANY active reader or writer holds the DB.
+            probe_conn.execute("BEGIN EXCLUSIVE;")
+            rows = probe_conn.execute("PRAGMA quick_check(1);").fetchall()
+            try:
+                probe_conn.execute("ROLLBACK;")
+            except sqlite3.Error:
+                pass
+            if rows and len(rows) == 1 and str(rows[0][0]).lower() == "ok":
+                return "healthy"
+            return "corrupt_idle"
+        except sqlite3.Error as exc:
+            kind = classify_sqlite_error(exc)
+            if kind == "corrupt":
+                return "corrupt_idle"
+            # SQLITE_BUSY / SQLITE_LOCKED / SQLITE_READONLY / SQLITE_IOERR -> NEVER unlink!
+            return "busy_or_operational"
+        except OSError:
+            return "busy_or_operational"
+        finally:
+            if probe_conn is not None:
+                try:
+                    probe_conn.close()
+                except sqlite3.Error:
+                    pass
+
+    def _recover_corrupted_database_locked(self) -> bool:
+        """
+        Safely rebuild a verified-corrupted SQLite database under cross-process lock coordination.
+        Never unlinks files if another process holds the recovery lock or an active SQLite lock.
+        Returns True if corruption recovery actually rebuilt the database, False otherwise.
+        """
+        with _cross_process_recovery_lock(self.recovery_lock_path) as acquired:
+            if not acquired:
+                self._transient_degradations += 1
+                logger.warning(
+                    "Skipping cache recovery at %s because another process holds the recovery lock.",
+                    self.db_path,
+                )
+                return False
+
+            verdict = self._verify_corruption_and_no_active_users_locked()
+            if verdict == "healthy":
+                try:
+                    self._init_schema_locked()
+                    self._disabled = False
+                except Exception as exc:
+                    logger.warning("Cache schema check after concurrent recovery degraded: %s", exc)
+                return False
+            if verdict != "corrupt_idle":
+                self._transient_degradations += 1
+                logger.warning(
+                    "Aborting cache unlink at %s: database is actively in use or hit non-corruption error.",
+                    self.db_path,
+                )
+                return False
+
+            logger.warning("Verified corrupted RepoDNA cache database at %s; rebuilding cleanly.", self.db_path)
+            gc.collect()
+            unlink_failed = False
+            for suffix in ("", "-wal", "-shm"):
+                p = Path(f"{self.db_path}{suffix}")
+                for attempt in range(3):
+                    try:
+                        if p.exists():
+                            p.unlink()
+                        break
+                    except OSError:
+                        if attempt < 2:
+                            time.sleep(0.02 * (attempt + 1))
+                        else:
+                            unlink_failed = True
+
+            if unlink_failed:
+                self._transient_degradations += 1
+                logger.warning(
+                    "Unable to unlink locked cache files at %s; degrading non-destructively.",
+                    self.db_path,
+                )
+                return False
+
+            try:
+                self._init_schema_locked()
+                self._corrupted_recovered += 1
+                self._disabled = False
+                return True
+            except Exception as exc:
+                logger.warning("Failed to rebuild cache database; disabling cache for session: %s", exc)
+                self._disabled = True
+                return False
+
+    def _handle_db_error(self, exc: Exception) -> bool:
+        """
+        Classify and handle a database error safely.
+        Returns True ONLY if the error was verified corruption (NOT transient/operational).
+        """
+        kind = classify_sqlite_error(exc)
+        if kind == "corrupt":
             with self._lock:
                 self._recover_corrupted_database_locked()
-        else:
-            logger.warning("Cache operation degraded gracefully: %s", exc)
+            return True
+        if kind == "transient":
+            self._transient_degradations += 1
+            logger.warning(
+                "Cache operation degraded gracefully due to SQLite lock contention (%s); preserving database.",
+                getattr(exc, "sqlite_errorname", exc),
+            )
+            return False
+
+        logger.warning(
+            "Cache operation degraded gracefully due to operational error (%s): %s",
+            getattr(exc, "sqlite_errorname", type(exc).__name__),
+            exc,
+        )
+        return False
 
     # -------------------------------------------------------------------------
     # Layer 1: Content-Addressable File Parse Artifacts
@@ -359,7 +612,7 @@ class PersistentPerformanceCache:
                 )
             )
 
-        try:
+        def _do_put() -> None:
             conn = self._connect()
             try:
                 conn.execute("BEGIN IMMEDIATE;")
@@ -382,6 +635,9 @@ class PersistentPerformanceCache:
                 raise
             finally:
                 conn.close()
+
+        try:
+            self._run_with_transient_retry(_do_put)
             self._enforce_quota_if_needed()
             return True
         except Exception as exc:
@@ -486,7 +742,7 @@ class PersistentPerformanceCache:
                 )
             )
 
-        try:
+        def _do_put_brain() -> None:
             conn = self._connect()
             try:
                 conn.execute("BEGIN IMMEDIATE;")
@@ -509,6 +765,9 @@ class PersistentPerformanceCache:
                 raise
             finally:
                 conn.close()
+
+        try:
+            self._run_with_transient_retry(_do_put_brain)
             self._enforce_quota_if_needed()
             return True
         except Exception as exc:
@@ -577,8 +836,8 @@ class PersistentPerformanceCache:
             finally:
                 conn.close()
         except Exception as exc:
-            self._handle_db_error(exc)
-            return None, None, True
+            is_corrupt = self._handle_db_error(exc)
+            return None, None, is_corrupt
 
     def get_latest_repo_snapshot(
         self, repo_identity: str, limits_fp: str
@@ -627,8 +886,8 @@ class PersistentPerformanceCache:
             finally:
                 conn.close()
         except Exception as exc:
-            self._handle_db_error(exc)
-            return None, None, True
+            is_corrupt = self._handle_db_error(exc)
+            return None, None, is_corrupt
 
         return None, None, was_corrupted
 
@@ -648,7 +907,7 @@ class PersistentPerformanceCache:
         r_comp, r_sha = _compress_json(result.model_dump_json())
         total_size = len(m_comp) + len(r_comp)
 
-        try:
+        def _do_put_snap() -> None:
             conn = self._connect()
             try:
                 conn.execute("BEGIN IMMEDIATE;")
@@ -687,6 +946,9 @@ class PersistentPerformanceCache:
                 raise
             finally:
                 conn.close()
+
+        try:
+            self._run_with_transient_retry(_do_put_snap)
             self._enforce_quota_if_needed()
             return True
         except Exception as exc:
