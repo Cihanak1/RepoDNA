@@ -42,6 +42,7 @@ dependencies = [
     "mcp>=2.0.0",
     "PyYAML>=6.0.0",
     "pathspec>=0.11.0",
+    "watchfiles>=1.0.0",
 ]
 
 [project.optional-dependencies]
