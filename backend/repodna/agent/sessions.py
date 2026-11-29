@@ -11,9 +11,11 @@ Architectural invariants:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -47,13 +49,17 @@ class AgentSessionStore:
         self.max_bytes = max(16_384, min(max_bytes, MAX_AGENT_SESSIONS_BYTES))
         self._init_db()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.db_path), timeout=_BUSY_TIMEOUT_MS / 1000.0)
-        conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS};")
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA synchronous=NORMAL;")
-        return conn
+        try:
+            conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS};")
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+            yield conn
+        finally:
+            conn.close()
 
     def _init_db(self) -> None:
         try:
@@ -79,11 +85,15 @@ class AgentSessionStore:
         except sqlite3.Error as exc:
             kind = classify_sqlite_error(exc)
             if kind == "corrupt":
-                # Quarantine corrupt DB and recreate cleanly
+                # Quarantine corrupt DB and remove stale WAL/SHM sidecars before recreating cleanly
                 quarantine = self.db_path.with_suffix(".corrupt")
                 try:
                     if self.db_path.exists():
                         self.db_path.replace(quarantine)
+                    for suffix in ("-wal", "-shm"):
+                        sidecar = Path(str(self.db_path) + suffix)
+                        if sidecar.exists():
+                            sidecar.unlink()
                 except OSError:
                     pass
                 with self._connect() as conn:

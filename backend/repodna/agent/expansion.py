@@ -135,9 +135,12 @@ class ProgressiveContextExpander:
         target_id = req.target_id.strip()
 
         if req.target_type == ExpansionTargetType.FILE:
-            norm_path = target_id.replace("\\", "/").lstrip("./")
-            if ".." in norm_path.split("/") or norm_path.startswith("/") or (len(norm_path) >= 2 and norm_path[1] == ":"):
+            raw_norm = target_id.replace("\\", "/")
+            if ".." in raw_norm.split("/") or raw_norm.startswith("/") or (len(raw_norm) >= 2 and raw_norm[1] == ":"):
                 return self._error_response(req, "scope_violation", "Path traversal or absolute path rejected.")
+            norm_path = raw_norm
+            while norm_path.startswith("./"):
+                norm_path = norm_path[2:]
             node = self._files_by_id.get(norm_path)
             if node is None:
                 return self._error_response(req, "unavailable", f"File '{norm_path}' not found in repository snapshot.")

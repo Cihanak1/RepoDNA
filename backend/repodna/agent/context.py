@@ -69,6 +69,8 @@ def decode_and_validate_cursor(
     """
     try:
         decoded = base64.urlsafe_b64decode(cursor_token.encode("ascii"))
+        if base64.urlsafe_b64encode(decoded).decode("ascii") != cursor_token:
+            return None, "invalid_cursor"
         envelope = json.loads(decoded.decode("utf-8"))
         if not isinstance(envelope, dict) or "p" not in envelope or "t" not in envelope:
             return None, "invalid_cursor"

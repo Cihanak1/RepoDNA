@@ -64,10 +64,10 @@ from repodna.schemas.models import AnalysisResult, ScanRequest, SourceType
 
 
 def compute_snapshot_id(analysis: AnalysisResult, revision: str = "WORKING_TREE") -> str:
-    """Computes a deterministic snapshot identity from repository files, edges, and revision."""
+    """Computes a canonical content-based snapshot identity across CLI, REST, and MCP."""
+    _ = revision  # Kept in signature for compatibility; identity is canonical working-tree structure
     parts = [
         analysis.repo_name,
-        revision,
         str(len(analysis.files)),
         str(len(analysis.edges)),
         str(len(analysis.cycles)),
