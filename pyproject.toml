@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "repodna"
-version = "0.10.0"
-description = "RepoDNA — Developer Repository Intelligence Platform for architectural graph analysis, circular dependency detection, and explainable rule-based code health reporting."
+version = "0.11.0"
+description = "RepoDNA — Developer Repository Intelligence Platform for AI agent context packing, architectural graph analysis, deep code intelligence, and live architecture monitoring."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -50,6 +50,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+tokenizer = [
+    "tiktoken>=0.7.0",
+]
 dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.24.0",
