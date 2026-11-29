@@ -73,7 +73,12 @@ from repodna.live import (
     format_sse_heartbeat,
     get_live_session_manager,
 )
-from repodna.parsers.treesitter_parser import get_parser_engine_summary
+from repodna.parsers.capabilities import get_full_capability_matrix
+from repodna.parsers.treesitter_parser import (
+    _TS_AVAILABLE,
+    _init_treesitter_parsers,
+    get_parser_engine_summary,
+)
 from repodna.passport.generator import (
     generate_repository_passport,
     generate_repository_passport_v2,
@@ -87,6 +92,13 @@ from repodna.passport.validator import validate_passport_json
 from repodna.performance.cache import get_performance_cache
 from repodna.performance.identity import compute_limits_fingerprint
 from repodna.performance.models import CacheStatsReport
+from repodna.quality import (
+    FindingStatus,
+    QualityIntelligenceEngine,
+    QualityReport,
+    compute_symbol_impact,
+    export_quality_to_sarif,
+)
 from repodna.reports.exporter import export_analysis_to_html, export_analysis_to_json
 from repodna.schemas.models import (
     AnalysisResult,
@@ -2147,3 +2159,362 @@ async def stream_live_session_events_endpoint(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# -----------------------------------------------------------------------------
+# Deep Code Intelligence Quality Endpoints (v0.10.0)
+# -----------------------------------------------------------------------------
+
+_QUALITY_REPORTS_BY_ID: dict[str, QualityReport] = {}
+
+
+def _get_or_compute_quality_report(analysis_id: str, *, use_cache: bool = True) -> tuple[QualityReport, SymbolIndexer, AnalysisResult]:
+    indexer, res = _get_or_create_indexer_for_analysis(analysis_id)
+    if use_cache:
+        with _LOCK:
+            cached = _QUALITY_REPORTS_BY_ID.get(analysis_id)
+        if cached is not None:
+            return cached, indexer, res
+
+    root_p = Path(".") if getattr(res, "is_demo", False) else Path(res.target_display).resolve()
+    report = QualityIntelligenceEngine.analyze(
+        root_path=root_p,
+        analysis=res,
+        indexer=indexer,
+        use_cache=use_cache,
+    )
+    with _LOCK:
+        if len(_QUALITY_REPORTS_BY_ID) >= _MAX_STORED_RESULTS:
+            _QUALITY_REPORTS_BY_ID.pop(next(iter(_QUALITY_REPORTS_BY_ID)), None)
+        _QUALITY_REPORTS_BY_ID[analysis_id] = report
+    return report, indexer, res
+
+
+@app.get("/api/capabilities")
+def get_language_capabilities_endpoint() -> dict[str, Any]:
+    """Return the verified, runtime-accurate language capability matrix."""
+    _init_treesitter_parsers()
+    return {
+        "engine_version": __version__,
+        "parsers": get_parser_engine_summary(),
+        "capabilities": get_full_capability_matrix(available_grammars=_TS_AVAILABLE),
+    }
+
+
+@app.get("/api/analyses/{analysis_id}/quality")
+def get_analysis_quality_endpoint(
+    analysis_id: str,
+    format: str = Query(default="json", pattern="^(json|sarif)$"),
+    use_cache: bool = Query(default=True),
+) -> Any:
+    """Return bounded Deep Code Intelligence quality overview (or SARIF 2.1.0 export)."""
+    report, _, _ = _get_or_compute_quality_report(analysis_id, use_cache=use_cache)
+    if format == "sarif":
+        return JSONResponse(content=export_quality_to_sarif(report))
+    sev_counts = {"critical": 0, "warning": 0, "info": 0}
+    cat_counts: dict[str, int] = {}
+    for f in report.findings:
+        if f.status == FindingStatus.ACTIVE:
+            sev_counts[f.severity.value] = sev_counts.get(f.severity.value, 0) + 1
+            cat_counts[f.category.value] = cat_counts.get(f.category.value, 0) + 1
+    return {
+        "schema_version": report.schema_version,
+        "engine_version": report.engine_version,
+        "analysis_id": report.analysis_id,
+        "repo_name": report.repo_name,
+        "snapshot_identity": report.snapshot_identity,
+        "ruleset_fingerprint": report.ruleset_fingerprint,
+        "cache_hit": report.cache_hit,
+        "duration_ms": report.duration_ms,
+        "supported_files_count": report.supported_files_count,
+        "unsupported_files_count": report.unsupported_files_count,
+        "syntax_error_files_count": report.syntax_error_files_count,
+        "total_findings": len(report.findings),
+        "active_findings": sum(1 for f in report.findings if f.status == FindingStatus.ACTIVE),
+        "suppressed_findings": sum(1 for f in report.findings if f.status == FindingStatus.SUPPRESSED),
+        "severity_distribution": sev_counts,
+        "category_distribution": cat_counts,
+        "complexity_hotspots": [m.model_dump(mode="json") for m in report.complexity_metrics[:10]],
+        "duplicates_summary": {
+            "total_clone_groups": report.duplicates.total_clone_groups,
+            "total_duplicated_locations": report.duplicates.total_duplicated_locations,
+            "total_duplicated_tokens": report.duplicates.total_duplicated_tokens,
+            "incomplete_coverage": report.duplicates.incomplete_coverage,
+            "top_groups": [g.model_dump(mode="json") for g in report.duplicates.groups[:5]],
+        },
+        "unused_candidates_count": len(report.unused_candidates),
+        "security_signals_count": len(report.security_signals),
+        "test_mapping_summary": {
+            "total_test_files": report.test_mapping.total_test_files,
+            "total_production_files": report.test_mapping.total_production_files,
+            "direct_mapped_count": report.test_mapping.direct_mapped_count,
+            "indirect_mapped_count": report.test_mapping.indirect_mapped_count,
+            "naming_candidate_count": report.test_mapping.naming_candidate_count,
+            "no_observed_relationship_count": report.test_mapping.no_observed_relationship_count,
+            "unknown_unsupported_count": report.test_mapping.unknown_unsupported_count,
+            "ecosystems_detected": report.test_mapping.ecosystems_detected,
+            "disclosure": report.test_mapping.disclosure,
+        },
+        "technical_debt": report.technical_debt.model_dump(mode="json"),
+        "language_capabilities": report.language_capabilities,
+        "phase_durations_ms": report.phase_durations_ms,
+        "limitations": report.limitations,
+    }
+
+
+@app.get("/api/analyses/{analysis_id}/findings")
+def get_analysis_findings_endpoint(
+    analysis_id: str,
+    q: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+    severity: str | None = Query(default=None),
+    confidence: str | None = Query(default=None),
+    language: str | None = Query(default=None),
+    file_path: str | None = Query(default=None),
+    rule_id: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Return paginated, filterable unified quality findings."""
+    report, _, _ = _get_or_compute_quality_report(analysis_id)
+    items = report.findings
+    if q:
+        ql = q.strip().lower()
+        items = [
+            f
+            for f in items
+            if ql in f.file_path.lower()
+            or ql in (f.symbol_name or "").lower()
+            or ql in f.explanation.lower()
+            or ql in f.rule_id.lower()
+        ]
+    if category:
+        items = [f for f in items if f.category.value == category.lower()]
+    if severity:
+        items = [f for f in items if f.severity.value == severity.lower()]
+    if confidence:
+        items = [f for f in items if f.confidence.value == confidence.lower()]
+    if language:
+        items = [f for f in items if f.language.lower() == language.lower()]
+    if file_path:
+        fp_l = file_path.replace("\\", "/").lower()
+        items = [f for f in items if fp_l in f.file_path.lower()]
+    if rule_id:
+        items = [f for f in items if f.rule_id.upper() == rule_id.upper()]
+    if status:
+        items = [f for f in items if f.status.value.upper() == status.upper()]
+
+    total = len(items)
+    page = items[offset : offset + limit]
+    return {
+        "analysis_id": analysis_id,
+        "ruleset_fingerprint": report.ruleset_fingerprint,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "items": [f.model_dump(mode="json") for f in page],
+    }
+
+
+@app.get("/api/analyses/{analysis_id}/complexity")
+def get_analysis_complexity_endpoint(
+    analysis_id: str,
+    q: str | None = Query(default=None),
+    language: str | None = Query(default=None),
+    file_path: str | None = Query(default=None),
+    sort_by: str = Query(default="cyclomatic", pattern="^(cyclomatic|nesting|length|parameters)$"),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Return paginated, sortable function/method complexity metrics with contributors."""
+    report, _, _ = _get_or_compute_quality_report(analysis_id)
+    items = list(report.complexity_metrics)
+    if q:
+        ql = q.strip().lower()
+        items = [m for m in items if ql in m.symbol_name.lower() or ql in m.file_path.lower()]
+    if language:
+        items = [m for m in items if m.language.lower() == language.lower()]
+    if file_path:
+        fp_l = file_path.replace("\\", "/").lower()
+        items = [m for m in items if fp_l in m.file_path.lower()]
+
+    if sort_by == "nesting":
+        items.sort(key=lambda m: (-(m.max_nesting_depth or -1), -(m.cyclomatic_complexity or -1), m.file_path))
+    elif sort_by == "length":
+        items.sort(key=lambda m: (-m.function_length, m.file_path))
+    elif sort_by == "parameters":
+        items.sort(key=lambda m: (-(m.parameter_count or -1), m.file_path))
+    else:
+        items.sort(key=lambda m: (-(m.cyclomatic_complexity or -1), m.file_path, m.line_start))
+
+    total = len(items)
+    return {
+        "analysis_id": analysis_id,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "items": [m.model_dump(mode="json") for m in items[offset : offset + limit]],
+    }
+
+
+@app.get("/api/analyses/{analysis_id}/duplicates")
+def get_analysis_duplicates_endpoint(
+    analysis_id: str,
+    language: str | None = Query(default=None),
+    clone_type: str | None = Query(default=None),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Return paginated verified Type-1/Type-2 clone groups."""
+    report, _, _ = _get_or_compute_quality_report(analysis_id)
+    groups = report.duplicates.groups
+    if language:
+        groups = [g for g in groups if g.language.lower() == language.lower()]
+    if clone_type:
+        groups = [g for g in groups if g.clone_type.value == clone_type.lower()]
+    total = len(groups)
+    return {
+        "analysis_id": analysis_id,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "min_tokens_threshold": report.duplicates.min_tokens_threshold,
+        "incomplete_coverage": report.duplicates.incomplete_coverage,
+        "incomplete_reason": report.duplicates.incomplete_reason,
+        "items": [g.model_dump(mode="json") for g in groups[offset : offset + limit]],
+    }
+
+
+@app.get("/api/analyses/{analysis_id}/unused-code")
+def get_analysis_unused_code_endpoint(
+    analysis_id: str,
+    language: str | None = Query(default=None),
+    confidence: str | None = Query(default=None),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Return paginated conservative unused-code review candidates."""
+    report, _, _ = _get_or_compute_quality_report(analysis_id)
+    items = report.unused_candidates
+    if language:
+        items = [u for u in items if u.language.lower() == language.lower()]
+    if confidence:
+        items = [u for u in items if u.confidence.value == confidence.lower()]
+    total = len(items)
+    return {
+        "analysis_id": analysis_id,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "disclosure": "Conservative unused-code review candidates only; absence of static references does not prove dead code.",
+        "items": [u.model_dump(mode="json") for u in items[offset : offset + limit]],
+    }
+
+
+@app.get("/api/analyses/{analysis_id}/test-map")
+def get_analysis_test_map_endpoint(
+    analysis_id: str,
+    relationship: str | None = Query(default=None),
+    language: str | None = Query(default=None),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Return paginated static test-to-source relationships (NOT runtime coverage)."""
+    report, _, _ = _get_or_compute_quality_report(analysis_id)
+    tm = report.test_mapping
+    entries = tm.entries
+    if relationship:
+        entries = [e for e in entries if e.relationship_kind.value == relationship.lower()]
+    if language:
+        entries = [e for e in entries if e.language.lower() == language.lower()]
+    total = len(entries)
+    return {
+        "analysis_id": analysis_id,
+        "methodology": tm.methodology,
+        "disclosure": tm.disclosure,
+        "total_test_files": tm.total_test_files,
+        "total_production_files": tm.total_production_files,
+        "ecosystems_detected": tm.ecosystems_detected,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "items": [e.model_dump(mode="json") for e in entries[offset : offset + limit]],
+    }
+
+
+@app.get("/api/analyses/{analysis_id}/symbol-impact")
+def get_analysis_symbol_impact_endpoint(
+    analysis_id: str,
+    base_analysis_id: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Return symbol-level change impact between `base_analysis_id` and `analysis_id`."""
+    after_rep, after_idx, after_res = _get_or_compute_quality_report(analysis_id)
+    if base_analysis_id:
+        before_rep, before_idx, before_res = _get_or_compute_quality_report(base_analysis_id)
+        cov_loss = (
+            after_res.transparency.ast_loc_coverage_pct + 15.0 < before_res.transparency.ast_loc_coverage_pct
+            or (before_res.health_report.dependency_graph_evaluated and not after_res.health_report.dependency_graph_evaluated)
+        )
+        impact = compute_symbol_impact(
+            before_symbols=list(before_idx._symbols_by_id.values()),
+            after_symbols=list(after_idx._symbols_by_id.values()),
+            before_complexity=before_rep.complexity_metrics,
+            after_complexity=after_rep.complexity_metrics,
+            before_findings=before_rep.findings,
+            after_findings=after_rep.findings,
+            before_snapshot_identity=before_rep.snapshot_identity,
+            after_snapshot_identity=after_rep.snapshot_identity,
+            coverage_loss_detected=cov_loss,
+        )
+    else:
+        impact = compute_symbol_impact(
+            before_symbols=list(after_idx._symbols_by_id.values()),
+            after_symbols=list(after_idx._symbols_by_id.values()),
+            before_complexity=after_rep.complexity_metrics,
+            after_complexity=after_rep.complexity_metrics,
+            before_findings=after_rep.findings,
+            after_findings=after_rep.findings,
+            before_snapshot_identity=after_rep.snapshot_identity,
+            after_snapshot_identity=after_rep.snapshot_identity,
+        )
+    return impact.model_dump(mode="json")
+
+
+@app.get("/api/live/sessions/{session_id}/quality")
+def get_live_session_quality_endpoint(
+    session_id: str,
+    refresh: bool = Query(default=True),
+) -> dict[str, Any]:
+    """Return live session quality summary with independent `quality_freshness`."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    report, q_fresh = sess.get_latest_quality_report(refresh=refresh)
+    info = sess.get_info()
+    if not isinstance(report, QualityReport):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "LIVE_QUALITY_NOT_READY",
+                "message": "Initial verified snapshot is not ready for quality analysis.",
+                "core_freshness": info.freshness.value,
+                "quality_freshness": q_fresh.value,
+            },
+        )
+    return {
+        "session_id": session_id,
+        "core_freshness": info.freshness.value,
+        "quality_freshness": q_fresh.value,
+        "snapshot_identity": report.snapshot_identity,
+        "ruleset_fingerprint": report.ruleset_fingerprint,
+        "total_findings": len(report.findings),
+        "active_findings": sum(1 for f in report.findings if f.status == FindingStatus.ACTIVE),
+        "clone_groups_count": report.duplicates.total_clone_groups,
+        "unused_candidates_count": len(report.unused_candidates),
+        "security_signals_count": len(report.security_signals),
+        "analysis_id": report.analysis_id,
+    }
