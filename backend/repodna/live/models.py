@@ -159,6 +159,7 @@ class LiveEventType(StrEnum):
     ALERT_CREATED = "alert_created"
     ALERT_RESOLVED = "alert_resolved"
     SNAPSHOT_PUBLISHED = "snapshot_published"
+    QUALITY_UPDATED = "quality_updated"
     FRESHNESS_CHANGED = "freshness_changed"
     RECONCILIATION_REQUIRED = "reconciliation_required"
     STREAM_RESET = "stream_reset"
@@ -448,6 +449,10 @@ class LiveSessionInfo(BaseModel):
     freshness: FreshnessLevel = FreshnessLevel.UNKNOWN
     last_verified_snapshot_identity: str | None = None
     last_analysis_id: str | None = None
+    quality_freshness: FreshnessLevel = FreshnessLevel.UNKNOWN
+    quality_findings_count: int = 0
+    quality_snapshot_identity: str | None = None
+    quality_ruleset_fingerprint: str | None = None
     latest_observed_change_generation: int = 0
     published_change_generation: int = 0
     pending_changes_count: int = 0
