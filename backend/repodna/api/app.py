@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from repodna import __version__
 from repodna.advisor.engine import RefactoringAdvisorEngine
 from repodna.advisor.models import AdvisorCategory, RefactoringAdvisorReport
+from repodna.api.agent_routes import create_agent_router
 from repodna.brain.evidence import extract_evidence_snippet
 from repodna.brain.indexer import SymbolIndexer
 from repodna.brain.models import (
@@ -2518,3 +2519,11 @@ def get_live_session_quality_endpoint(
         "security_signals_count": len(report.security_signals),
         "analysis_id": report.analysis_id,
     }
+
+
+app.include_router(
+    create_agent_router(
+        get_indexer_fn=_get_or_create_indexer_for_analysis,
+        get_quality_fn=_get_or_compute_quality_report,
+    )
+)

@@ -1,0 +1,168 @@
+{
+  "schema_version": "0.11.0",
+  "repositories_evaluated": 11,
+  "repository_list": [
+    "chi",
+    "dapper",
+    "express",
+    "flask",
+    "fmt",
+    "gson",
+    "jq",
+    "repodna",
+    "requests",
+    "ripgrep",
+    "zod"
+  ],
+  "tokenizer": {
+    "name": "heuristic_code_v1",
+    "version": "0.11.0",
+    "exact_or_estimated": "estimated",
+    "safety_margin_pct": 10.0
+  },
+  "external_agent_ab_evaluation": "NOT VERIFIED \u2014 external agent evaluation unavailable",
+  "peak_rss_mb": 573.86,
+  "dev_split": {
+    "task_count": 52,
+    "positive_tasks": 50,
+    "negative_tasks": 2,
+    "baselines": {
+      "naive": {
+        "file_recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "abstention_accuracy": 0.0,
+        "abstention_correct": 0,
+        "abstention_total": 2
+      },
+      "lexical": {
+        "file_recall_at_5": 0.81,
+        "precision_at_5": 0.164,
+        "mrr": 0.6473,
+        "ndcg_at_5": 0.6873,
+        "abstention_accuracy": 0.0,
+        "abstention_correct": 0,
+        "abstention_total": 2
+      },
+      "v010_context": {
+        "file_recall_at_5": 0.86,
+        "precision_at_5": 0.202,
+        "mrr": 0.7507,
+        "ndcg_at_5": 0.7785,
+        "abstention_accuracy": 0.0,
+        "abstention_correct": 0,
+        "abstention_total": 2
+      },
+      "v011_agent": {
+        "file_recall_at_5": 0.87,
+        "precision_at_5": 0.1787,
+        "mrr": 0.84,
+        "ndcg_at_5": 0.8456,
+        "abstention_accuracy": 0.5,
+        "abstention_correct": 1,
+        "abstention_total": 2
+      }
+    },
+    "v011_symbol_recall_at_5": 0.8125,
+    "v011_evidence_coverage": 0.92,
+    "v011_false_verified_evidence_rate": 0.0,
+    "v010_avg_payload_tokens": 2245.2,
+    "v011_avg_payload_tokens": 1827.0,
+    "v011_delta_avg_full_tokens": 2075.5,
+    "v011_delta_avg_delta_tokens": 93,
+    "v011_retrieval_latency_ms": {
+      "p50": 82.61,
+      "p95": 160.56
+    },
+    "v011_compilation_latency_ms": {
+      "p50": 72.41,
+      "p95": 150.22
+    }
+  },
+  "held_out_split": {
+    "task_count": 52,
+    "positive_tasks": 41,
+    "negative_tasks": 11,
+    "baselines": {
+      "naive": {
+        "file_recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "abstention_accuracy": 0.0,
+        "abstention_correct": 0,
+        "abstention_total": 11
+      },
+      "lexical": {
+        "file_recall_at_5": 0.8171,
+        "precision_at_5": 0.1707,
+        "mrr": 0.6593,
+        "ndcg_at_5": 0.6993,
+        "abstention_accuracy": 0.0,
+        "abstention_correct": 0,
+        "abstention_total": 11
+      },
+      "v010_context": {
+        "file_recall_at_5": 0.8902,
+        "precision_at_5": 0.1866,
+        "mrr": 0.8211,
+        "ndcg_at_5": 0.8343,
+        "abstention_accuracy": 0.0909,
+        "abstention_correct": 1,
+        "abstention_total": 11
+      },
+      "v011_agent": {
+        "file_recall_at_5": 0.9268,
+        "precision_at_5": 0.1951,
+        "mrr": 0.828,
+        "ndcg_at_5": 0.8545,
+        "abstention_accuracy": 0.5455,
+        "abstention_correct": 6,
+        "abstention_total": 11
+      }
+    },
+    "v011_symbol_recall_at_5": 0.9524,
+    "v011_evidence_coverage": 0.9512,
+    "v011_false_verified_evidence_rate": 0.0,
+    "v010_avg_payload_tokens": 2100.3,
+    "v011_avg_payload_tokens": 1677.7,
+    "v011_delta_avg_full_tokens": 2079.0,
+    "v011_delta_avg_delta_tokens": 93.3,
+    "v011_retrieval_latency_ms": {
+      "p50": 54.99,
+      "p95": 149.38
+    },
+    "v011_compilation_latency_ms": {
+      "p50": 65.33,
+      "p95": 152.27
+    }
+  },
+  "multi_budget_compliance": {
+    "512": {
+      "compliance_rate": 1.0,
+      "avg_counted_tokens": 350.4,
+      "avg_completeness": 0.008
+    },
+    "1024": {
+      "compliance_rate": 1.0,
+      "avg_counted_tokens": 846.9,
+      "avg_completeness": 0.077
+    },
+    "2048": {
+      "compliance_rate": 1.0,
+      "avg_counted_tokens": 1925.9,
+      "avg_completeness": 0.265
+    },
+    "4096": {
+      "compliance_rate": 1.0,
+      "avg_counted_tokens": 4051.2,
+      "avg_completeness": 0.704
+    },
+    "8192": {
+      "compliance_rate": 1.0,
+      "avg_counted_tokens": 5373.1,
+      "avg_completeness": 1.0
+    }
+  }
+}

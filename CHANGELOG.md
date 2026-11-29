@@ -4,6 +4,23 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-11-30
+
+### Added
+- **AI Agent Intelligence Layer (`repodna.agent`)**:
+  - Typed, versioned domain models (`models.py`), trust-boundary secret redaction & prompt-injection defense-in-depth (`safety.py`), and deterministic EN/TR Unicode task normalization (`task.py`) with honest `deterministic_heuristic` intent classification.
+  - Hybrid task localization (`ranking.py`, `localization.py`) combining exact path/symbol matching, identifier-aware BM25, bounded task-seeded Personalized PageRank (verified edges > candidate edges, hub damping), quality/test/live signals, and honest abstention.
+  - 6-mode deterministic, signature-first `RepositoryMapCompiler` (`repo_map.py`) and token-budgeted `ContextCompiler` (`context.py`, `token_budget.py`) with strict `exact` vs `estimated` tokenizer semantics, 10% safety margin, final payload verification, and HMAC-signed repository+snapshot-bound continuation cursors.
+  - Progressive context expansion (`expansion.py`), client-acknowledged delta context packs with safe `full_fallback` (`deltas.py`), read-only `ChangePreflightEngine` (`preflight.py`), bounded read-only unified diff parser with fail-closed exact projection (`patch.py`), and snapshot-backed `ChangePostflightEngine` (`postflight.py`) with coverage-loss guard and static-only disclaimer.
+  - Machine-verifiable agent evidence validation (`evidence.py`), bounded optional SQLite WAL `AgentSessionStore` decoupled from live watcher sessions (`sessions.py`), local-first opt-out telemetry (`telemetry.py`), and canonical `AgentIntelligenceService` (`service.py`).
+- **MCP Protocol, Antigravity Setup, CLI, REST API & Web UI**:
+  - Added 8 new read-only MCP tools (preserving all 34 legacy tools = `42` total in default `full` profile), opt-in `--tool-profile` (`minimal`, `architecture`, `code-intelligence`, `full`), advisory `ToolAnnotations`, and real MCP subprocess stdio protocol tests.
+  - Hardened Antigravity `mcp_config.json` installer (`.bak` backup, fail-closed on malformed JSON, non-destructive merge) and streamlined synchronized `SKILL.md`.
+  - Added `repodna agent context|map|preflight|inspect-patch|postflight|verify-evidence|diagnostics|capabilities` CLI commands and typed `/api/analyses/{id}/agent/*` + `/api/agent/*` REST endpoints.
+  - Built `AgentIntelligenceWorkstationView.tsx` with 7 sections, TR/EN localization, Simple/Advanced mode, Vitest suite (`50` frontend tests passing), and real-browser Playwright E2E (`e2e/agent-intelligence.spec.ts`) with 0 critical/serious Axe WCAG violations and 5-viewport screenshots.
+- **Evaluation Dataset, 11-Repository Benchmarks & Documentation**:
+  - Authored `104` independently verified tasks (`52` dev + `52` held-out) across `11` repositories (`benchmarks/agent_intelligence/`) and published comparative 4-baseline benchmarks (`benchmarks/results/v011_agent_intelligence_benchmarks.json`), `docs/agent/*`, and `docs/adr/ADR-008-ai-agent-intelligence.md`.
+
 ## [0.10.0] - 2026-11-29
 
 ### Added

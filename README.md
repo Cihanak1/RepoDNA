@@ -1,12 +1,34 @@
 # RepoDNA — Developer Repository Intelligence Platform
 
 [![CI](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml/badge.svg)](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.10.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
+[![Release](https://img.shields.io/badge/release-v0.11.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-**RepoDNA** is an evidence-based repository intelligence, deep code quality, and live architecture platform for local source directories and public GitHub repositories.
+**RepoDNA** is an evidence-based, local-first AI Agent Intelligence, deep code quality, and live architecture platform for local source directories and public GitHub repositories.
+
+---
+
+## AI Agent Intelligence (v0.11.0 Release)
+
+RepoDNA v0.11.0 transforms RepoDNA into a deterministic, local-first, read-only **AI Agent Intelligence** infrastructure with zero LLM API keys and zero target-repository code execution:
+
+| Agent Intelligence Workstation (1440px) | Responsive Mobile Agent View (390px) |
+| :---: | :---: |
+| ![Agent Workstation Desktop](./docs/design/after/agent-workstation-1440x900.png) | ![Agent Workstation Mobile](./docs/design/after/agent-workstation-390x844.png) |
+
+### AI Agent Intelligence Core Capabilities
+- **Deterministic EN/TR Task Understanding & Hybrid Localization (`repodna.agent.task`, `ranking`, `localization`)**: Combines Unicode/Turkish normalization, exact file/symbol matching, identifier-aware BM25, and bounded task-seeded Personalized PageRank (verified edges > candidate edges, hub damping, misleading-comment guard, honest abstention). Task intent is explicitly labeled `deterministic_heuristic`.
+- **Token-Aware Repository Maps & Context Compiler (`repodna.agent.repo_map`, `context`, `token_budget`)**: 6-mode signature-first repository maps and content-addressable `ContextBlock` packing with strict `exact` vs `estimated` tokenizer disclosure, 10% safety margin for estimated tokenizers, final serialized payload verification, and HMAC-signed repository+snapshot-bound continuation cursors.
+- **Progressive Expansion & Acknowledged Delta Packs (`repodna.agent.expansion`, `deltas`)**: On-demand bounded expansion across 8 target types and client-acknowledged delta packs (`known_block_ids`) with safe `full_fallback` and verified reconstruction equivalence.
+- **Change Preflight, Read-Only Patch Intelligence & Postflight Verification (`repodna.agent.preflight`, `patch`, `postflight`)**: Pre-edit impact plans separating verified impact from `is_hypothetical=true` risks, bounded read-only unified diff inspection with fail-closed exact projection, and snapshot-backed postflight verification (`PASS`/`WARNING`/`FAIL`/`INCONCLUSIVE`) with explicit static-only disclaimer (never claims runtime test passage).
+- **42 Read-Only MCP Tools & Opt-In Tool Profiles (`repodna.mcp`)**: Preserves all 34 legacy tools in the default `full` profile + 8 new v0.11.0 tools (`repodna_task_context`, `repodna_repository_map`, `repodna_expand_context`, `repodna_change_preflight`, `repodna_inspect_patch`, `repodna_change_postflight`, `repodna_verify_evidence`, `repodna_agent_capabilities`). Opt-in `--tool-profile minimal` (9 tools) cuts `tools/list` metadata by **77.0%**.
+- **Verified 11-Repository 104-Task Benchmarks** ([`docs/agent/BENCHMARKS.md`](./docs/agent/BENCHMARKS.md)):
+  - Held-out split (`52` tasks across `11` repos): **`92.68%` File Recall@5**, **`95.24%` Symbol Recall@5**, **`0.8545` nDCG@5**, **`95.12%` evidence coverage**, **`0.00%` false verified evidence rate**, **`100%` budget compliance** across `512..8,192` tokens, **`54.99 ms` P50 retrieval latency**, and **`95.5%`** repeated payload reduction via acknowledged delta packs.
+  - External AI agent A/B evaluation: `NOT VERIFIED — external agent evaluation unavailable`.
+
+---
 
 Built for AI coding agents, software architects, and engineering teams, RepoDNA combines **Deep Code Intelligence** (9-language Tree-sitter AST analysis for Python, TypeScript, JavaScript, Go, Rust, C#, Java, C, and C++, explainable complexity, Winnowing Type-1/Type-2 clone detection, conservative unused-code candidates, static test mapping, AST security signals, and SARIF 2.1.0), a real-time **Live Architecture Engine**, a persistent SQLite WAL **Performance Engine**, architectural guardrails, graph-theoretic refactoring advisory, and cryptographic evidence citations inside a local-first workstation.
 

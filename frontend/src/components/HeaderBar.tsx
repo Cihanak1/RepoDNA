@@ -61,6 +61,7 @@ interface HeaderBarProps {
     | 'studio'
     | 'live'
     | 'quality'
+    | 'agent'
     | 'intelligence'
     | 'report'
     | 'guardian'
@@ -73,6 +74,7 @@ interface HeaderBarProps {
       | 'studio'
       | 'live'
       | 'quality'
+      | 'agent'
       | 'intelligence'
       | 'report'
       | 'guardian'
@@ -453,6 +455,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             >
               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden md:inline">{t('quality.tabLabel', 'Quality')}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="tab-agent-btn"
+              aria-label={t('agent.tabLabel', 'Agent')}
+              title={t('agent.title', 'AI Agent Intelligence Workstation')}
+              onClick={() => onTabChange('agent')}
+              aria-pressed={activeTab === 'agent'}
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                activeTab === 'agent'
+                  ? 'bg-accent-solid text-white shadow-xs'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">{t('agent.tabLabel', 'Agent')}</span>
             </button>
             <button
               type="button"
