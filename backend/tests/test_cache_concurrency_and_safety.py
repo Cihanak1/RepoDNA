@@ -71,6 +71,49 @@ def _hold_recovery_lock_worker(
         release_evt.wait(timeout=15.0)
 
 
+def _hold_wal_read_transaction_worker(
+    db_path_str: str,
+    ready_evt: multiprocessing.synchronize.Event,
+    release_evt: multiprocessing.synchronize.Event,
+) -> None:
+    """
+    Child process holding an ACTIVE UNCOORDINATED SQLite WAL read transaction
+    (does NOT acquire RepoDNA's RW lockfile). In WAL mode, BEGIN EXCLUSIVE on another
+    connection still succeeds while this reader holds its WAL read mark, so only
+    `PRAGMA wal_checkpoint(TRUNCATE)` busy detection catches this active WAL reader!
+    """
+    conn = sqlite3.connect(db_path_str, timeout=5.0, isolation_level=None)
+    try:
+        conn.execute("PRAGMA busy_timeout = 5000;")
+        conn.execute("BEGIN DEFERRED;")
+        conn.execute("SELECT COUNT(*) FROM file_artifacts;").fetchone()
+        ready_evt.set()
+        release_evt.wait(timeout=15.0)
+        conn.execute("ROLLBACK;")
+    finally:
+        conn.close()
+
+
+def _hold_coordinated_shared_conn_worker(
+    cache_dir_str: str,
+    ready_evt: multiprocessing.synchronize.Event,
+    release_evt: multiprocessing.synchronize.Event,
+) -> None:
+    """Child process holding a normal RepoDNA coordinated shared connection (`LOCK_SH`)."""
+    cache = PersistentPerformanceCache(cache_dir=cache_dir_str, busy_timeout_ms=2000)
+    with cache._open_coordinated_connection() as conn:
+        conn.execute("SELECT COUNT(*) FROM file_artifacts;").fetchone()
+        ready_evt.set()
+        release_evt.wait(timeout=15.0)
+
+
+def _attempt_normal_open_during_exclusive_recovery_worker(cache_dir_str: str) -> tuple[bool, int]:
+    """Child process attempting normal cache operations while parent holds exclusive recovery lock."""
+    cache = PersistentPerformanceCache(cache_dir=cache_dir_str, busy_timeout_ms=80)
+    ok = cache.put_file_artifacts_many({"toctou_key": _make_artifact("toctou")})
+    return ok, cache.transient_degradations
+
+
 def _concurrent_rw_worker(cache_dir_str: str, worker_id: int, count: int) -> tuple[int, int]:
     """Child process performing concurrent writes and reads against shared SQLite WAL cache."""
     cache = PersistentPerformanceCache(cache_dir=cache_dir_str, busy_timeout_ms=3000)
@@ -331,4 +374,125 @@ def test_physical_disk_quota_enforces_physical_bounds_and_reports_logical_vs_phy
     # Physical disk footprint (DB + WAL + SHM) was actively bounded by eviction + checkpoint/compaction
     assert stats.total_file_artifacts < 16
     assert stats.physical_disk_bytes <= quota * 1.5  # Allows fixed SQLite header/index/SHM page overhead
+
+
+def test_active_uncoordinated_wal_reader_prevents_destructive_recovery(tmp_path: Path) -> None:
+    """
+    In SQLite WAL mode, BEGIN EXCLUSIVE alone does NOT detect active WAL readers.
+    Verify that `PRAGMA wal_checkpoint(TRUNCATE)` busy detection catches an active external
+    uncoordinated WAL read transaction and aborts destructive unlink cleanly.
+    """
+    cache_dir = tmp_path / "wal_reader_cache"
+    cache = PersistentPerformanceCache(cache_dir=cache_dir)
+    art = _make_artifact("wal_reader_safe")
+    assert cache.put_file_artifacts_many({"wal_key": art}) is True
+
+    # Force a fresh WAL frame without checkpointing so the reader holds a real WAL read mark
+    conn = sqlite3.connect(str(cache.db_path), isolation_level=None)
+    try:
+        conn.execute("PRAGMA wal_autocheckpoint = 0;")
+        conn.execute("BEGIN IMMEDIATE;")
+        conn.execute("UPDATE file_artifacts SET last_accessed_at = last_accessed_at + 1.0;")
+        conn.execute("COMMIT;")
+    finally:
+        conn.close()
+
+    ctx = multiprocessing.get_context("spawn")
+    ready_evt = ctx.Event()
+    release_evt = ctx.Event()
+    proc = ctx.Process(
+        target=_hold_wal_read_transaction_worker,
+        args=(str(cache.db_path), ready_evt, release_evt),
+    )
+    proc.start()
+    try:
+        assert ready_evt.wait(timeout=10.0), "Child failed to start active WAL read transaction"
+        with cache._lock:
+            verdict = cache._verify_corruption_and_no_active_users_locked()
+            assert verdict == "busy_or_operational", (
+                f"Active WAL reader MUST block destructive recovery (got {verdict!r})"
+            )
+            rebuilt = cache._recover_corrupted_database_locked()
+            assert rebuilt is False
+        assert cache.corrupted_entries_recovered == 0
+        assert cache.db_path.exists()
+    finally:
+        release_evt.set()
+        proc.join(timeout=10.0)
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(timeout=5.0)
+
+    # Cached data remains 100% intact after WAL reader closes
+    found, corrupted = cache.get_file_artifacts_many(["wal_key"])
+    assert corrupted == 0
+    assert "wal_key" in found
+
+
+def test_coordinated_shared_connection_allows_parallel_reads_and_blocks_recovery(tmp_path: Path) -> None:
+    """
+    Verify normal coordinated connections hold `LOCK_SH`:
+    1. Multiple normal readers run in parallel with zero blocking.
+    2. Exclusive recovery (`LOCK_EX | LOCK_NB`) immediately aborts while ANY normal connection is open.
+    """
+    cache_dir = tmp_path / "rw_lock_shared"
+    cache = PersistentPerformanceCache(cache_dir=cache_dir)
+    art = _make_artifact("shared_rw")
+    assert cache.put_file_artifacts_many({"shared_key": art}) is True
+
+    ctx = multiprocessing.get_context("spawn")
+    ready_evt = ctx.Event()
+    release_evt = ctx.Event()
+    proc = ctx.Process(
+        target=_hold_coordinated_shared_conn_worker,
+        args=(str(cache_dir), ready_evt, release_evt),
+    )
+    proc.start()
+    try:
+        assert ready_evt.wait(timeout=10.0), "Child failed to hold coordinated shared connection"
+
+        # 1. Another normal coordinated reader succeeds concurrently under LOCK_SH!
+        found, corrupted = cache.get_file_artifacts_many(["shared_key"])
+        assert corrupted == 0
+        assert "shared_key" in found
+
+        # 2. Exclusive recovery MUST immediately abort because child holds LOCK_SH!
+        with cache._lock:
+            rebuilt = cache._recover_corrupted_database_locked()
+        assert rebuilt is False
+        assert cache.corrupted_entries_recovered == 0
+        assert cache.db_path.exists()
+    finally:
+        release_evt.set()
+        proc.join(timeout=10.0)
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(timeout=5.0)
+
+
+def test_concurrent_connection_opening_during_recovery_degrades_without_toctou_race(tmp_path: Path) -> None:
+    """
+    While recovery holds exclusive LOCK_EX across probe -> unlink -> rebuild, concurrent normal
+    RepoDNA processes attempting to open connections wait/degrade non-destructively (SQLITE_BUSY)
+    instead of racing into unlinked or half-rebuilt files.
+    """
+    cache_dir = tmp_path / "toctou_cache"
+    cache = PersistentPerformanceCache(cache_dir=cache_dir)
+    cache.db_path.write_bytes(b"CORRUPTED_MID_RECOVERY" * 16)
+
+    ctx = multiprocessing.get_context("spawn")
+    with _cross_process_recovery_lock(cache.recovery_lock_path) as acquired:
+        assert acquired is True
+        with ctx.Pool(processes=1) as pool:
+            ok, transient_cnt = pool.apply(_attempt_normal_open_during_exclusive_recovery_worker, (str(cache_dir),))
+        assert ok is False
+        assert transient_cnt > 0
+
+    # Once exclusive recovery completes cleanly, subsequent normal operations succeed 100%
+    with cache._lock:
+        assert cache._recover_corrupted_database_locked() is True
+    assert cache.put_file_artifacts_many({"after_rebuild": _make_artifact("after_rebuild")}) is True
+    found, corrupted = cache.get_file_artifacts_many(["after_rebuild"])
+    assert corrupted == 0
+    assert "after_rebuild" in found
 

@@ -98,34 +98,99 @@ def classify_sqlite_error(exc: Exception) -> str:
     return "operational"
 
 
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    class _WIN_OVERLAPPED(ctypes.Structure):
+        _fields_ = [
+            ("Internal", ctypes.c_void_p),
+            ("InternalHigh", ctypes.c_void_p),
+            ("Offset", wintypes.DWORD),
+            ("OffsetHigh", wintypes.DWORD),
+            ("hEvent", wintypes.HANDLE),
+        ]
+
+    _WIN_LOCKFILE_FAIL_IMMEDIATELY = 0x00000001
+    _WIN_LOCKFILE_EXCLUSIVE_LOCK = 0x00000002
+    _win_k32 = ctypes.windll.kernel32
+    _win_k32.LockFileEx.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.POINTER(_WIN_OVERLAPPED),
+    ]
+    _win_k32.LockFileEx.restype = wintypes.BOOL
+    _win_k32.UnlockFileEx.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.POINTER(_WIN_OVERLAPPED),
+    ]
+    _win_k32.UnlockFileEx.restype = wintypes.BOOL
+
+
 @contextlib.contextmanager
-def _cross_process_recovery_lock(lock_path: Path) -> Iterator[bool]:
+def _cross_process_rw_lock(
+    lock_path: Path,
+    *,
+    exclusive: bool,
+    timeout_s: float = 0.0,
+) -> Iterator[bool]:
     """
-    Acquire a non-blocking cross-process advisory file lock for SQLite recovery.
-    Yields True if the lock was acquired, False if another process holds it or locking failed.
+    Cross-process reader/writer advisory lock coordinating ALL normal cache connections
+    (shared lock) with destructive corruption recovery (exclusive lock).
+
+    - Shared lock (`exclusive=False`): unlimited concurrent normal SQLite connections
+      can run in parallel, while preventing recovery from unlinking files under active users.
+    - Exclusive lock (`exclusive=True`): succeeds ONLY when ZERO coordinated connections
+      (readers or writers) and ZERO other recovery processes hold the lock, and is held
+      continuously across probe -> unlink -> schema rebuild to eliminate TOCTOU races.
     """
     fd: int | None = None
     locked = False
+    win_handle: int | None = None
+    win_ov: Any = None
+
     try:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        deadline = time.monotonic() + max(0.0, timeout_s)
+
         if sys.platform == "win32":
             import msvcrt
 
-            os.lseek(fd, 0, os.SEEK_SET)
-            try:
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-                locked = True
-            except OSError:
-                locked = False
+            win_handle = msvcrt.get_osfhandle(fd)
+            flags = _WIN_LOCKFILE_FAIL_IMMEDIATELY | (
+                _WIN_LOCKFILE_EXCLUSIVE_LOCK if exclusive else 0
+            )
+            while True:
+                win_ov = _WIN_OVERLAPPED()
+                if _win_k32.LockFileEx(win_handle, flags, 0, 1, 0, ctypes.byref(win_ov)) != 0:
+                    locked = True
+                    break
+                if time.monotonic() >= deadline:
+                    locked = False
+                    break
+                time.sleep(0.01)
         else:
             import fcntl
 
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                locked = True
-            except OSError:
-                locked = False
+            op = (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB
+            while True:
+                try:
+                    fcntl.flock(fd, op)
+                    locked = True
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        locked = False
+                        break
+                    time.sleep(0.01)
+
         yield locked
     except OSError:
         yield False
@@ -134,10 +199,8 @@ def _cross_process_recovery_lock(lock_path: Path) -> Iterator[bool]:
             if locked:
                 try:
                     if sys.platform == "win32":
-                        import msvcrt
-
-                        os.lseek(fd, 0, os.SEEK_SET)
-                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                        if win_handle is not None and win_ov is not None:
+                            _win_k32.UnlockFileEx(win_handle, 0, 1, 0, ctypes.byref(win_ov))
                     else:
                         import fcntl
 
@@ -148,6 +211,13 @@ def _cross_process_recovery_lock(lock_path: Path) -> Iterator[bool]:
                 os.close(fd)
             except OSError:
                 pass
+
+
+@contextlib.contextmanager
+def _cross_process_recovery_lock(lock_path: Path) -> Iterator[bool]:
+    """Acquire a non-blocking exclusive cross-process recovery lock."""
+    with _cross_process_rw_lock(lock_path, exclusive=True, timeout_s=0.0) as acquired:
+        yield acquired
 
 
 def _restrict_permissions(path: Path, is_dir: bool = False) -> None:
@@ -254,6 +324,31 @@ class PersistentPerformanceCache:
             raise
         return conn
 
+    @contextlib.contextmanager
+    def _open_coordinated_connection(
+        self, *, timeout_ms: int | None = None
+    ) -> Iterator[sqlite3.Connection]:
+        """
+        Open a normal SQLite cache connection while holding the shared cross-process RW lock.
+
+        Ensures recovery (`LOCK_EX`) can never unlink files while ANY coordinated RepoDNA
+        connection is open or opening, and normal connections never race mid-recovery.
+        """
+        eff_timeout_ms = self.busy_timeout_ms if timeout_ms is None else max(10, int(timeout_ms))
+        lock_wait_s = min(1.0, eff_timeout_ms / 1000.0)
+        with _cross_process_rw_lock(
+            self.recovery_lock_path, exclusive=False, timeout_s=lock_wait_s
+        ) as acquired:
+            if not acquired:
+                busy_exc = sqlite3.OperationalError("cache recovery in progress (shared lock busy)")
+                busy_exc.sqlite_errorcode = getattr(sqlite3, "SQLITE_BUSY", 5)  # type: ignore[attr-defined]
+                raise busy_exc
+            conn = self._connect(timeout_ms=eff_timeout_ms)
+            try:
+                yield conn
+            finally:
+                conn.close()
+
     def _run_with_transient_retry(self, operation: Callable[[], _T]) -> _T:
         """Execute a SQLite operation with bounded backoff retries on transient lock contention."""
         delay = 0.02
@@ -273,7 +368,7 @@ class PersistentPerformanceCache:
             try:
                 self.cache_dir.mkdir(parents=True, exist_ok=True)
                 _restrict_permissions(self.cache_dir, is_dir=True)
-                self._run_with_transient_retry(self._init_schema_locked)
+                self._run_with_transient_retry(self._init_schema_coordinated_locked)
             except sqlite3.Error as exc:
                 kind = classify_sqlite_error(exc)
                 if kind == "corrupt":
@@ -297,8 +392,19 @@ class PersistentPerformanceCache:
                 logger.warning("Persistent cache disabled due to filesystem error: %s", exc)
                 self._disabled = True
 
+    def _init_schema_coordinated_locked(self) -> None:
+        with self._open_coordinated_connection() as conn:
+            self._init_schema_on_connection(conn)
+
     def _init_schema_locked(self) -> None:
+        """Initialize schema directly (caller MUST already hold exclusive cross-process recovery lock)."""
         conn = self._connect()
+        try:
+            self._init_schema_on_connection(conn)
+        finally:
+            conn.close()
+
+    def _init_schema_on_connection(self, conn: sqlite3.Connection) -> None:
         try:
             # Enable incremental auto-vacuum on brand-new databases so freed pages can be reclaimed without full VACUUM
             page_count_row = conn.execute("PRAGMA page_count;").fetchone()
@@ -405,16 +511,22 @@ class PersistentPerformanceCache:
             except sqlite3.Error:
                 pass
             raise
-        finally:
-            conn.close()
 
     def _verify_corruption_and_no_active_users_locked(self) -> str:
         """
-        Re-verify database integrity before destructive recovery.
+        Re-verify database integrity AND check for active external WAL readers/writers
+        while the caller already holds the exclusive cross-process RW lock (`LOCK_EX`).
+
+        Important SQLite WAL invariant:
+        In WAL mode, `BEGIN EXCLUSIVE` alone does NOT guarantee no active WAL readers exist.
+        Therefore we ALSO run `PRAGMA wal_checkpoint(TRUNCATE)`, which returns `(busy, log, checkpointed)`
+        with `busy != 0` whenever ANY active WAL reader or writer (even an external uncoordinated
+        process not using our lockfile) holds a WAL read mark.
+
         Returns:
-          - "corrupt_idle": Confirmed SQLite corruption/NOTADB and no active reader/writer holds DB.
+          - "corrupt_idle": Confirmed SQLite corruption/NOTADB and zero active WAL readers/writers.
           - "healthy": Database is healthy (e.g., already recovered by another process).
-          - "busy_or_operational": Active SQLite lock holder or non-corruption operational error; MUST NOT unlink.
+          - "busy_or_operational": Active WAL reader/writer or non-corruption operational error; MUST NOT unlink.
         """
         if not self.db_path.exists():
             return "healthy"
@@ -432,11 +544,24 @@ class PersistentPerformanceCache:
                 isolation_level=None,
             )
             probe_conn.execute("PRAGMA busy_timeout = 50;")
-            # BEGIN EXCLUSIVE fails with SQLITE_BUSY if ANY active reader or writer holds the DB.
+
+            # 1. Detect active external WAL readers/writers BEFORE any destructive decision.
+            #    In WAL mode, `BEGIN EXCLUSIVE` alone does NOT block active WAL readers, and
+            #    `wal_checkpoint(TRUNCATE)` returns busy=0 when the WAL is empty!
+            #    Combining `PRAGMA wal_checkpoint(TRUNCATE)` + `PRAGMA locking_mode = EXCLUSIVE`
+            #    + `BEGIN EXCLUSIVE` acquires ALL WAL read-mark slots exclusively and immediately
+            #    raises SQLITE_BUSY (5) if ANY external WAL reader or writer is active.
+            ckpt_row = probe_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);").fetchone()
+            if ckpt_row is not None and int(ckpt_row[0]) != 0:
+                return "busy_or_operational"
+
+            # 2. Acquire full exclusive SQLite WAL lock (blocks on ANY active reader or writer!)
+            probe_conn.execute("PRAGMA locking_mode = EXCLUSIVE;")
             probe_conn.execute("BEGIN EXCLUSIVE;")
             rows = probe_conn.execute("PRAGMA quick_check(1);").fetchall()
             try:
                 probe_conn.execute("ROLLBACK;")
+                probe_conn.execute("PRAGMA locking_mode = NORMAL;")
             except sqlite3.Error:
                 pass
             if rows and len(rows) == 1 and str(rows[0][0]).lower() == "ok":
@@ -445,6 +570,15 @@ class PersistentPerformanceCache:
         except sqlite3.Error as exc:
             kind = classify_sqlite_error(exc)
             if kind == "corrupt":
+                # Even if quick_check raised SQLITE_CORRUPT, check whether WAL checkpoint saw an active reader
+                if probe_conn is not None:
+                    try:
+                        ckpt_after = probe_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);").fetchone()
+                        if ckpt_after is not None and int(ckpt_after[0]) != 0:
+                            return "busy_or_operational"
+                    except sqlite3.Error as ckpt_exc:
+                        if classify_sqlite_error(ckpt_exc) != "corrupt":
+                            return "busy_or_operational"
                 return "corrupt_idle"
             # SQLITE_BUSY / SQLITE_LOCKED / SQLITE_READONLY / SQLITE_IOERR -> NEVER unlink!
             return "busy_or_operational"
@@ -567,8 +701,7 @@ class PersistentPerformanceCache:
         hit_keys: list[str] = []
 
         try:
-            conn = self._connect()
-            try:
+            with self._open_coordinated_connection() as conn:
                 for start in range(0, len(keys), _SQLITE_CHUNK):
                     chunk = keys[start : start + _SQLITE_CHUNK]
                     placeholders = ",".join("?" for _ in chunk)
@@ -620,8 +753,6 @@ class PersistentPerformanceCache:
                             conn.execute("ROLLBACK;")
                         except sqlite3.Error:
                             pass
-            finally:
-                conn.close()
         except Exception as exc:
             self._handle_db_error(exc)
             return {}, len(corrupted_keys)
@@ -654,28 +785,26 @@ class PersistentPerformanceCache:
             )
 
         def _do_put() -> None:
-            conn = self._connect()
-            try:
-                conn.execute("BEGIN IMMEDIATE;")
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO file_artifacts (
-                        artifact_key, content_sha256, language,
-                        payload_compressed, payload_sha256, size_bytes,
-                        created_at, last_accessed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-                    """,
-                    rows,
-                )
-                conn.execute("COMMIT;")
-            except Exception:
+            with self._open_coordinated_connection() as conn:
                 try:
-                    conn.execute("ROLLBACK;")
-                except sqlite3.Error:
-                    pass
-                raise
-            finally:
-                conn.close()
+                    conn.execute("BEGIN IMMEDIATE;")
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO file_artifacts (
+                            artifact_key, content_sha256, language,
+                            payload_compressed, payload_sha256, size_bytes,
+                            created_at, last_accessed_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        rows,
+                    )
+                    conn.execute("COMMIT;")
+                except Exception:
+                    try:
+                        conn.execute("ROLLBACK;")
+                    except sqlite3.Error:
+                        pass
+                    raise
 
         try:
             self._run_with_transient_retry(_do_put)
@@ -701,8 +830,7 @@ class PersistentPerformanceCache:
         hit_keys: list[str] = []
 
         try:
-            conn = self._connect()
-            try:
+            with self._open_coordinated_connection() as conn:
                 for start in range(0, len(keys), _SQLITE_CHUNK):
                     chunk = keys[start : start + _SQLITE_CHUNK]
                     ph = ",".join("?" for _ in chunk)
@@ -754,8 +882,6 @@ class PersistentPerformanceCache:
                             conn.execute("ROLLBACK;")
                         except sqlite3.Error:
                             pass
-            finally:
-                conn.close()
         except Exception as exc:
             self._handle_db_error(exc)
             return {}, len(corrupted_keys)
@@ -786,28 +912,26 @@ class PersistentPerformanceCache:
             )
 
         def _do_put_brain() -> None:
-            conn = self._connect()
-            try:
-                conn.execute("BEGIN IMMEDIATE;")
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO brain_artifacts (
-                        brain_key, content_sha256, rel_path,
-                        payload_compressed, payload_sha256, size_bytes,
-                        created_at, last_accessed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-                    """,
-                    rows,
-                )
-                conn.execute("COMMIT;")
-            except Exception:
+            with self._open_coordinated_connection() as conn:
                 try:
-                    conn.execute("ROLLBACK;")
-                except sqlite3.Error:
-                    pass
-                raise
-            finally:
-                conn.close()
+                    conn.execute("BEGIN IMMEDIATE;")
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO brain_artifacts (
+                            brain_key, content_sha256, rel_path,
+                            payload_compressed, payload_sha256, size_bytes,
+                            created_at, last_accessed_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        rows,
+                    )
+                    conn.execute("COMMIT;")
+                except Exception:
+                    try:
+                        conn.execute("ROLLBACK;")
+                    except sqlite3.Error:
+                        pass
+                    raise
 
         try:
             self._run_with_transient_retry(_do_put_brain)
@@ -832,8 +956,7 @@ class PersistentPerformanceCache:
             return None, None, False
 
         try:
-            conn = self._connect()
-            try:
+            with self._open_coordinated_connection() as conn:
                 row = conn.execute(
                     """
                     SELECT manifest_compressed, manifest_sha256, result_compressed, result_sha256
@@ -876,8 +999,6 @@ class PersistentPerformanceCache:
                         pass
 
                 return manifest, result, False
-            finally:
-                conn.close()
         except Exception as exc:
             is_corrupt = self._handle_db_error(exc)
             return None, None, is_corrupt
@@ -894,8 +1015,7 @@ class PersistentPerformanceCache:
 
         was_corrupted = False
         try:
-            conn = self._connect()
-            try:
+            with self._open_coordinated_connection() as conn:
                 rows = conn.execute(
                     """
                     SELECT snapshot_key, manifest_compressed, manifest_sha256, result_compressed, result_sha256
@@ -926,8 +1046,6 @@ class PersistentPerformanceCache:
                         self._delete_corrupted_snapshot(conn, snap_key)
                         was_corrupted = True
                         continue
-            finally:
-                conn.close()
         except Exception as exc:
             is_corrupt = self._handle_db_error(exc)
             return None, None, is_corrupt
@@ -951,44 +1069,42 @@ class PersistentPerformanceCache:
         total_size = len(m_comp) + len(r_comp)
 
         def _do_put_snap() -> None:
-            conn = self._connect()
-            try:
-                conn.execute("BEGIN IMMEDIATE;")
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO repo_snapshots (
-                        snapshot_key, repo_identity, repo_label, snapshot_identity,
-                        limits_fp, resolver_fp,
-                        manifest_compressed, manifest_sha256,
-                        result_compressed, result_sha256,
-                        size_bytes, created_at, last_accessed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-                    """,
-                    (
-                        snapshot_key,
-                        manifest.repo_identity,
-                        repo_label,
-                        manifest.snapshot_identity,
-                        manifest.limits_fingerprint,
-                        manifest.resolver_config_fingerprint,
-                        m_comp,
-                        m_sha,
-                        r_comp,
-                        r_sha,
-                        total_size,
-                        now,
-                        now,
-                    ),
-                )
-                conn.execute("COMMIT;")
-            except Exception:
+            with self._open_coordinated_connection() as conn:
                 try:
-                    conn.execute("ROLLBACK;")
-                except sqlite3.Error:
-                    pass
-                raise
-            finally:
-                conn.close()
+                    conn.execute("BEGIN IMMEDIATE;")
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO repo_snapshots (
+                            snapshot_key, repo_identity, repo_label, snapshot_identity,
+                            limits_fp, resolver_fp,
+                            manifest_compressed, manifest_sha256,
+                            result_compressed, result_sha256,
+                            size_bytes, created_at, last_accessed_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        (
+                            snapshot_key,
+                            manifest.repo_identity,
+                            repo_label,
+                            manifest.snapshot_identity,
+                            manifest.limits_fingerprint,
+                            manifest.resolver_config_fingerprint,
+                            m_comp,
+                            m_sha,
+                            r_comp,
+                            r_sha,
+                            total_size,
+                            now,
+                            now,
+                        ),
+                    )
+                    conn.execute("COMMIT;")
+                except Exception:
+                    try:
+                        conn.execute("ROLLBACK;")
+                    except sqlite3.Error:
+                        pass
+                    raise
 
         try:
             self._run_with_transient_retry(_do_put_snap)
@@ -1084,99 +1200,97 @@ class PersistentPerformanceCache:
             return 0
         evicted = 0
         try:
-            conn = self._connect()
-            try:
-                sizes = conn.execute(
-                    """
-                    SELECT
-                        COALESCE((SELECT SUM(size_bytes) FROM file_artifacts), 0) +
-                        COALESCE((SELECT SUM(size_bytes) FROM repo_snapshots), 0) +
-                        COALESCE((SELECT SUM(size_bytes) FROM brain_artifacts), 0);
-                    """
-                ).fetchone()
-                logical_bytes = int(sizes[0]) if sizes and sizes[0] else 0
-                physical_bytes, wal_bytes = self._measure_physical_disk_bytes()
+            with self._open_coordinated_connection() as conn:
+                try:
+                    sizes = conn.execute(
+                        """
+                        SELECT
+                            COALESCE((SELECT SUM(size_bytes) FROM file_artifacts), 0) +
+                            COALESCE((SELECT SUM(size_bytes) FROM repo_snapshots), 0) +
+                            COALESCE((SELECT SUM(size_bytes) FROM brain_artifacts), 0);
+                        """
+                    ).fetchone()
+                    logical_bytes = int(sizes[0]) if sizes and sizes[0] else 0
+                    physical_bytes, wal_bytes = self._measure_physical_disk_bytes()
 
-                if logical_bytes <= self.quota_bytes and physical_bytes <= self.quota_bytes:
-                    return 0
-
-                # Step 1: If WAL growth alone caused physical usage to exceed quota, checkpoint first
-                if physical_bytes > self.quota_bytes and wal_bytes > 0:
-                    try:
-                        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-                    except sqlite3.Error:
-                        pass
-                    physical_bytes, _ = self._measure_physical_disk_bytes()
                     if logical_bytes <= self.quota_bytes and physical_bytes <= self.quota_bytes:
                         return 0
 
-                # Step 2: Evict LRU rows to bring logical and physical footprint cleanly below target
-                target_logical = int(self.quota_bytes * 0.75)
-                excess_to_free = max(
-                    logical_bytes - target_logical,
-                    physical_bytes - target_logical,
-                    0,
-                )
-                freed_logical = 0
+                    # Step 1: If WAL growth alone caused physical usage to exceed quota, checkpoint first
+                    if physical_bytes > self.quota_bytes and wal_bytes > 0:
+                        try:
+                            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                        except sqlite3.Error:
+                            pass
+                        physical_bytes, _ = self._measure_physical_disk_bytes()
+                        if logical_bytes <= self.quota_bytes and physical_bytes <= self.quota_bytes:
+                            return 0
 
-                if excess_to_free > 0:
-                    conn.execute("BEGIN IMMEDIATE;")
-                    # 1. Evict oldest snapshots first (largest single blobs)
-                    snap_rows = conn.execute(
-                        "SELECT snapshot_key, size_bytes FROM repo_snapshots ORDER BY last_accessed_at ASC;"
-                    ).fetchall()
-                    for idx, (snap_key, sz) in enumerate(snap_rows):
-                        if freed_logical >= excess_to_free and logical_bytes <= target_logical:
-                            break
-                        if idx == len(snap_rows) - 1 and int(sz) <= target_logical and logical_bytes <= target_logical:
-                            break
-                        conn.execute("DELETE FROM repo_snapshots WHERE snapshot_key = ?;", (snap_key,))
-                        logical_bytes = max(0, logical_bytes - int(sz))
-                        freed_logical += int(sz)
-                        evicted += 1
+                    # Step 2: Evict LRU rows to bring logical and physical footprint cleanly below target
+                    target_logical = int(self.quota_bytes * 0.75)
+                    excess_to_free = max(
+                        logical_bytes - target_logical,
+                        physical_bytes - target_logical,
+                        0,
+                    )
+                    freed_logical = 0
 
-                    # 2. Evict oldest brain artifacts
-                    if freed_logical < excess_to_free or logical_bytes > target_logical:
-                        brain_rows = conn.execute(
-                            "SELECT brain_key, size_bytes FROM brain_artifacts ORDER BY last_accessed_at ASC;"
+                    if excess_to_free > 0:
+                        conn.execute("BEGIN IMMEDIATE;")
+                        # 1. Evict oldest snapshots first (largest single blobs)
+                        snap_rows = conn.execute(
+                            "SELECT snapshot_key, size_bytes FROM repo_snapshots ORDER BY last_accessed_at ASC;"
                         ).fetchall()
-                        for idx, (bkey, sz) in enumerate(brain_rows):
+                        for idx, (snap_key, sz) in enumerate(snap_rows):
                             if freed_logical >= excess_to_free and logical_bytes <= target_logical:
                                 break
-                            if idx == len(brain_rows) - 1 and int(sz) <= target_logical and logical_bytes <= target_logical:
+                            if idx == len(snap_rows) - 1 and int(sz) <= target_logical and logical_bytes <= target_logical:
                                 break
-                            conn.execute("DELETE FROM brain_artifacts WHERE brain_key = ?;", (bkey,))
+                            conn.execute("DELETE FROM repo_snapshots WHERE snapshot_key = ?;", (snap_key,))
                             logical_bytes = max(0, logical_bytes - int(sz))
                             freed_logical += int(sz)
                             evicted += 1
 
-                    # 3. Evict oldest file artifacts (preserving the newest entry if it fits within target)
-                    if freed_logical < excess_to_free or logical_bytes > target_logical:
-                        file_rows = conn.execute(
-                            "SELECT artifact_key, size_bytes FROM file_artifacts ORDER BY last_accessed_at ASC;"
-                        ).fetchall()
-                        for idx, (akey, sz) in enumerate(file_rows):
-                            if freed_logical >= excess_to_free and logical_bytes <= target_logical:
-                                break
-                            if idx == len(file_rows) - 1 and int(sz) <= target_logical and logical_bytes <= target_logical:
-                                break
-                            conn.execute("DELETE FROM file_artifacts WHERE artifact_key = ?;", (akey,))
-                            logical_bytes = max(0, logical_bytes - int(sz))
-                            freed_logical += int(sz)
-                            evicted += 1
+                        # 2. Evict oldest brain artifacts
+                        if freed_logical < excess_to_free or logical_bytes > target_logical:
+                            brain_rows = conn.execute(
+                                "SELECT brain_key, size_bytes FROM brain_artifacts ORDER BY last_accessed_at ASC;"
+                            ).fetchall()
+                            for idx, (bkey, sz) in enumerate(brain_rows):
+                                if freed_logical >= excess_to_free and logical_bytes <= target_logical:
+                                    break
+                                if idx == len(brain_rows) - 1 and int(sz) <= target_logical and logical_bytes <= target_logical:
+                                    break
+                                conn.execute("DELETE FROM brain_artifacts WHERE brain_key = ?;", (bkey,))
+                                logical_bytes = max(0, logical_bytes - int(sz))
+                                freed_logical += int(sz)
+                                evicted += 1
 
-                    conn.execute("COMMIT;")
+                        # 3. Evict oldest file artifacts (preserving the newest entry if it fits within target)
+                        if freed_logical < excess_to_free or logical_bytes > target_logical:
+                            file_rows = conn.execute(
+                                "SELECT artifact_key, size_bytes FROM file_artifacts ORDER BY last_accessed_at ASC;"
+                            ).fetchall()
+                            for idx, (akey, sz) in enumerate(file_rows):
+                                if freed_logical >= excess_to_free and logical_bytes <= target_logical:
+                                    break
+                                if idx == len(file_rows) - 1 and int(sz) <= target_logical and logical_bytes <= target_logical:
+                                    break
+                                conn.execute("DELETE FROM file_artifacts WHERE artifact_key = ?;", (akey,))
+                                logical_bytes = max(0, logical_bytes - int(sz))
+                                freed_logical += int(sz)
+                                evicted += 1
 
-                # Step 3: Reclaim freed pages and truncate WAL (controlled compaction only if still over quota)
-                self._try_checkpoint_and_reclaim(conn, allow_vacuum=True)
-            except Exception:
-                try:
-                    conn.execute("ROLLBACK;")
-                except sqlite3.Error:
-                    pass
-                raise
-            finally:
-                conn.close()
+                        conn.execute("COMMIT;")
+
+                    # Step 3: Reclaim freed pages and truncate WAL (controlled compaction only if still over quota)
+                    self._try_checkpoint_and_reclaim(conn, allow_vacuum=True)
+                except Exception:
+                    try:
+                        conn.execute("ROLLBACK;")
+                    except sqlite3.Error:
+                        pass
+                    raise
         except Exception as exc:
             self._handle_db_error(exc)
         return evicted
@@ -1204,8 +1318,7 @@ class PersistentPerformanceCache:
             )
 
         try:
-            conn = self._connect()
-            try:
+            with self._open_coordinated_connection() as conn:
                 fa_count = int(conn.execute("SELECT COUNT(*) FROM file_artifacts;").fetchone()[0])
                 rs_count = int(conn.execute("SELECT COUNT(*) FROM repo_snapshots;").fetchone()[0])
                 ba_count = int(conn.execute("SELECT COUNT(*) FROM brain_artifacts;").fetchone()[0])
@@ -1227,8 +1340,6 @@ class PersistentPerformanceCache:
                     ORDER BY MAX(last_accessed_at) DESC;
                     """
                 ).fetchall()
-            finally:
-                conn.close()
 
             disk_bytes, wal_bytes = self._measure_physical_disk_bytes()
 
@@ -1295,34 +1406,32 @@ class PersistentPerformanceCache:
 
         deleted = 0
         try:
-            conn = self._connect()
-            try:
-                conn.execute("BEGIN IMMEDIATE;")
-                if repo_identity:
-                    cur = conn.execute(
-                        "DELETE FROM repo_snapshots WHERE repo_identity = ?;",
-                        (repo_identity,),
-                    )
-                    deleted += max(0, cur.rowcount)
-                else:
-                    for tbl in ("repo_snapshots", "file_artifacts", "brain_artifacts"):
-                        cur = conn.execute(f"DELETE FROM {tbl};")
+            with self._open_coordinated_connection() as conn:
+                try:
+                    conn.execute("BEGIN IMMEDIATE;")
+                    if repo_identity:
+                        cur = conn.execute(
+                            "DELETE FROM repo_snapshots WHERE repo_identity = ?;",
+                            (repo_identity,),
+                        )
                         deleted += max(0, cur.rowcount)
-                conn.execute("COMMIT;")
-                if not repo_identity:
+                    else:
+                        for tbl in ("repo_snapshots", "file_artifacts", "brain_artifacts"):
+                            cur = conn.execute(f"DELETE FROM {tbl};")
+                            deleted += max(0, cur.rowcount)
+                    conn.execute("COMMIT;")
+                    if not repo_identity:
+                        try:
+                            conn.execute("VACUUM;")
+                            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                        except sqlite3.Error:
+                            pass
+                except Exception:
                     try:
-                        conn.execute("VACUUM;")
-                        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                        conn.execute("ROLLBACK;")
                     except sqlite3.Error:
                         pass
-            except Exception:
-                try:
-                    conn.execute("ROLLBACK;")
-                except sqlite3.Error:
-                    pass
-                raise
-            finally:
-                conn.close()
+                    raise
         except Exception as exc:
             self._handle_db_error(exc)
             return {"cleared": False, "scope": repo_identity or "all", "deleted_entries": deleted, "error": str(exc)}

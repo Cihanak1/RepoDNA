@@ -26,11 +26,12 @@ Connection pragmas applied on every open:
 - `PRAGMA auto_vacuum = INCREMENTAL;` (on fresh database initialization)
 - Explicit write transactions via `BEGIN IMMEDIATE` and bounded transient backoff retries (`3` attempts on `SQLITE_BUSY`/`SQLITE_LOCKED`).
 
-### SQLite Error Classification (`classify_sqlite_error`)
+### SQLite Error Classification & Cross-Process RW Lock Protocol (`classify_sqlite_error`)
 Errors are strictly separated using SQLite primary & extended error codes (`sqlite_errorcode & 0xFF`):
-1. **Verified Corruption (`SQLITE_CORRUPT`, `SQLITE_NOTADB`)**: Eligible for coordinated recovery ONLY after acquiring the cross-process advisory recovery lock (`msvcrt.locking` on Windows, `fcntl.flock` on POSIX) AND verifying via `BEGIN EXCLUSIVE` + `PRAGMA quick_check(1)` that the DB is genuinely corrupt and no active reader/writer holds a lock.
-2. **Transient Lock Contention (`SQLITE_BUSY`, `SQLITE_LOCKED`, `SQLITE_PROTOCOL`)**: **NEVER triggers unlink or recovery.** Retried with bounded backoff, then degrades non-destructively to uncached execution while preserving the healthy database.
-3. **Operational Errors (`SQLITE_READONLY`, `SQLITE_FULL`, `SQLITE_IOERR`, `SQLITE_CANTOPEN`, `SQLITE_PERM`, `SQLITE_NOMEM`)**: **NEVER triggers unlink or recovery.** Degrades cleanly to uncached execution without deleting existing cache files.
+1. **All Normal Cache Connections (`LOCK_SH`)**: Every normal SQLite cache connection holds a **shared** cross-process advisory lock (`fcntl.flock(LOCK_SH)` on POSIX, `kernel32.LockFileEx` shared lock on Windows) on `repodna_perf_cache.recovery.lock` for the full duration the connection is open. Unlimited concurrent normal readers and writers run in parallel with zero mutual blocking.
+2. **Verified Corruption Recovery (`LOCK_EX`)**: Only `SQLITE_CORRUPT` (11) and `SQLITE_NOTADB` (26) can trigger recovery, and ONLY after acquiring a non-blocking **exclusive** cross-process lock (`LOCK_EX | LOCK_NB`) on the same lockfile — guaranteeing ZERO coordinated RepoDNA readers or writers are active — and holding `LOCK_EX` continuously across probe → unlink → schema rebuild (eliminating TOCTOU between RepoDNA processes). Before unlinking, recovery also probes for external uncoordinated WAL readers via `PRAGMA wal_checkpoint(TRUNCATE)` (`busy == 0`) + `PRAGMA locking_mode = EXCLUSIVE` + `BEGIN EXCLUSIVE` + `PRAGMA quick_check(1)`.
+3. **Transient Lock Contention (`SQLITE_BUSY`, `SQLITE_LOCKED`, `SQLITE_PROTOCOL`)**: **NEVER triggers unlink or recovery.** Retried with bounded backoff, then degrades non-destructively to uncached execution while preserving the healthy database.
+4. **Operational Errors (`SQLITE_READONLY`, `SQLITE_FULL`, `SQLITE_IOERR`, `SQLITE_CANTOPEN`, `SQLITE_PERM`, `SQLITE_NOMEM`)**: **NEVER triggers unlink or recovery.** Degrades cleanly to uncached execution without deleting existing cache files.
 
 ### Tables (`CACHE_SCHEMA_VERSION = 2`)
 1. `cache_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)` — Stores `schema_version`. Any version mismatch (e.g., v1 → v2) drops and recreates artifact tables atomically.
