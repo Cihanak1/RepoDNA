@@ -671,6 +671,17 @@ export async function fetchQualityTestMap(
   return handleResponse<PaginatedResponse<TestMappingEntry>>(resp);
 }
 
+import type {
+  AgentTelemetrySummary,
+  ContextExpansionResponse,
+  ContextPack,
+  EvidenceVerificationResult,
+  ImpactPlan,
+  PatchInspectionReport,
+  RepositoryMap,
+  VerificationResult,
+} from '../types/agent';
+
 export async function fetchQualitySymbolImpact(
   analysisId: string,
   baseAnalysisId?: string
@@ -678,5 +689,123 @@ export async function fetchQualitySymbolImpact(
   const qs = baseAnalysisId ? `?base_analysis_id=${encodeURIComponent(baseAnalysisId)}` : '';
   const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/symbol-impact${qs}`);
   return handleResponse<SymbolImpactReport>(resp);
+}
+
+// --- AI Agent Intelligence API (v0.11.0) ---
+
+export async function fetchAgentTaskContext(
+  analysisId: string,
+  body: {
+    task: string;
+    token_budget?: number;
+    target_model?: string;
+    tokenizer?: string;
+    profile?: string;
+    offset?: number;
+  }
+): Promise<ContextPack> {
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/agent/context`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<ContextPack>(resp);
+}
+
+export async function fetchAgentRepoMap(
+  analysisId: string,
+  body: {
+    mode?: string;
+    task?: string;
+    focus_symbol?: string;
+    token_budget?: number;
+    max_modules?: number;
+  }
+): Promise<RepositoryMap> {
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/agent/map`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<RepositoryMap>(resp);
+}
+
+export async function fetchAgentExpand(
+  analysisId: string,
+  body: {
+    target_type: string;
+    target_id: string;
+    snapshot_id?: string;
+    cursor?: string;
+    token_budget?: number;
+    max_lines?: number;
+  }
+): Promise<ContextExpansionResponse> {
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/agent/expand`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<ContextExpansionResponse>(resp);
+}
+
+export async function fetchAgentPreflight(
+  analysisId: string,
+  body: {
+    intended_files: string[];
+    intended_symbols?: string[];
+    operation_type?: string;
+    proposed_dependency_edges?: Array<[string, string]>;
+  }
+): Promise<ImpactPlan> {
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/agent/preflight`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<ImpactPlan>(resp);
+}
+
+export async function fetchAgentInspectPatch(
+  analysisId: string,
+  patchText: string
+): Promise<PatchInspectionReport> {
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/agent/inspect-patch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ patch_text: patchText }),
+  });
+  return handleResponse<PatchInspectionReport>(resp);
+}
+
+export async function fetchAgentPostflight(
+  analysisId: string,
+  body: {
+    base_analysis_id?: string;
+    intended_files?: string[];
+    stale_evidence_ids?: string[];
+  }
+): Promise<VerificationResult> {
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/agent/postflight`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<VerificationResult>(resp);
+}
+
+export async function fetchAgentVerifyEvidence(
+  analysisId: string,
+  evidenceId: string
+): Promise<EvidenceVerificationResult> {
+  const resp = await fetch(
+    `${API_BASE}/analyses/${encodeURIComponent(analysisId)}/agent/evidence/${encodeURIComponent(evidenceId)}`
+  );
+  return handleResponse<EvidenceVerificationResult>(resp);
+}
+
+export async function fetchAgentDiagnostics(): Promise<AgentTelemetrySummary> {
+  const resp = await fetch(`${API_BASE}/agent/diagnostics`);
+  return handleResponse<AgentTelemetrySummary>(resp);
 }
 

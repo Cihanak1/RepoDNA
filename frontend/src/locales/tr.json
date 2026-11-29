@@ -661,5 +661,47 @@
       "unusedCandidates": "Kullanılmayan Adaylar",
       "debtIndex": "Teknik Borç İndeksi"
     }
+  },
+  "agent": {
+    "tabLabel": "Ajan",
+    "title": "Yapay Zeka Ajan Istihbarat Calisma Alani",
+    "subtitle": "Deterministik, yerel-oncelikli, salt-okunur baglam derleme, kanit dogrulama ve degisiklik oncesi/sonrasi mimari kontrolleri.",
+    "navLabel": "Ajan Istihbarat Bolumleri",
+    "sections": {
+      "context": "Gorev Baglami",
+      "map": "Depo Haritasi",
+      "evidence": "Kanit Denetleyici",
+      "preflight": "Degisiklik Oncesi",
+      "patch": "Yama Inceleme",
+      "postflight": "Degisiklik Sonrasi",
+      "diagnostics": "Baglam Tanilama"
+    },
+    "taskPromptLabel": "Gelistirme Gorev Aciklamasi (TR / EN)",
+    "taskPlaceholder": "Orn. Onbellek tahliye mekanizmasini incele veya kimlik dogrulama hatasini bul...",
+    "tokenBudgetLabel": "Token Butcesi",
+    "targetModelLabel": "Hedef Model",
+    "compileContext": "Baglam Paketi Derle",
+    "emptyContext": "Kanit dayanakli baglam paketi derlemek icin bir gorev aciklamasi ve token butcesi girin.",
+    "copyContext": "Markdown Kopyala",
+    "exportJson": "JSON Disa Aktar",
+    "rankedCandidates": "Sirali Dosyalar ve Semboller",
+    "noCandidates": "Bu gorevle eslesen dogrulanmis dosya bulunamadi (durust cekimserlik).",
+    "expand": "Genislet",
+    "openInStudio": "Studyo",
+    "evidenceCitations": "Dogrulanmis Kanit Atiflari",
+    "verifyEvidenceBtn": "Kaniti Dogrula",
+    "expandedTarget": "Genisletilen Hedef",
+    "mapMode": "Harita Modu",
+    "optionalTask": "Istege Bagli Gorev Odagi",
+    "compileMap": "Depo Haritasi Derle",
+    "evidenceIdLabel": "Kanit Kimligi",
+    "intendedFiles": "Hedef Dosyalar (virgul ile ayirin)",
+    "proposedEdges": "Onerilen Bagimlilik Kenarlari (istege bagli, a->b)",
+    "runPreflight": "Salt-Okunur Preflight Calistir",
+    "hypotheticalRisks": "Hipotetik Riskler (Degisiklik Oncesi Tahmin)",
+    "patchLabel": "Birlesik Fark / Unified Diff (Salt-Okunur — Diske Uygulanmaz)",
+    "inspectPatch": "Yamayi Incele",
+    "runPostflight": "Statik Postflight Dogrulamasi Calistir",
+    "diagnosticsTitle": "Yerel-Oncelikli Baglam Tanilama"
   }
 }

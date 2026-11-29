@@ -661,5 +661,47 @@
       "unusedCandidates": "Unused Candidates",
       "debtIndex": "Technical Debt Index"
     }
+  },
+  "agent": {
+    "tabLabel": "Agent",
+    "title": "AI Agent Intelligence Workstation",
+    "subtitle": "Deterministic, local-first, read-only context compilation, evidence verification, and preflight/postflight architecture checks.",
+    "navLabel": "Agent Intelligence Sections",
+    "sections": {
+      "context": "Task Context",
+      "map": "Repository Map",
+      "evidence": "Evidence Inspector",
+      "preflight": "Change Preflight",
+      "patch": "Patch Inspection",
+      "postflight": "Postflight Verification",
+      "diagnostics": "Context Diagnostics"
+    },
+    "taskPromptLabel": "Engineering Task Description (EN / TR)",
+    "taskPlaceholder": "e.g. Investigate cache eviction or find authentication handler...",
+    "tokenBudgetLabel": "Token Budget",
+    "targetModelLabel": "Target Model",
+    "compileContext": "Compile Context Pack",
+    "emptyContext": "Enter a task description and token budget to compile an evidence-grounded context pack.",
+    "copyContext": "Copy Markdown",
+    "exportJson": "Export JSON",
+    "rankedCandidates": "Ranked Files & Symbols",
+    "noCandidates": "No grounded files matched this task (honest abstention).",
+    "expand": "Expand",
+    "openInStudio": "Studio",
+    "evidenceCitations": "Verified Evidence Citations",
+    "verifyEvidenceBtn": "Verify Evidence",
+    "expandedTarget": "Expanded Target",
+    "mapMode": "Map Mode",
+    "optionalTask": "Optional Task Focus",
+    "compileMap": "Compile Repository Map",
+    "evidenceIdLabel": "Evidence ID",
+    "intendedFiles": "Intended Files (comma-separated)",
+    "proposedEdges": "Proposed Dependency Edges (optional, a->b)",
+    "runPreflight": "Run Read-Only Preflight",
+    "hypotheticalRisks": "Hypothetical Risks (Pre-Edit Estimate)",
+    "patchLabel": "Unified Diff (Strictly Read-Only — Never Applied to Disk)",
+    "inspectPatch": "Inspect Unified Diff",
+    "runPostflight": "Run Static Postflight Verification",
+    "diagnosticsTitle": "Local-First Context Diagnostics"
   }
 }
