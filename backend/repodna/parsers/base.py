@@ -28,6 +28,7 @@ class ParsedFileData:
     raw_imports: list[RawImportStatement] = field(default_factory=list)
     symbols: list[SymbolItem] = field(default_factory=list)
     parser_used: str = "none"
+    has_syntax_error: bool = False
 
 
 # Extension -> (Language Name, Support Level, Single-line comment prefix)
