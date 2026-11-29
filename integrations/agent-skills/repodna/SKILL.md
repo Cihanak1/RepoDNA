@@ -9,9 +9,9 @@ RepoDNA provides deterministic, read-only architectural and code intelligence fo
 
 ---
 
-## 1. Fast Routing & Tool Invocation Matrix (27 MCP Tools)
+## 1. Fast Routing & Tool Invocation Matrix (34 MCP Tools)
 
-RepoDNA provides 27 read-only MCP tools:
+RepoDNA provides 34 read-only MCP tools:
 
 | Category | Tool Name | When to Use | Key Arguments |
 | :--- | :--- | :--- | :--- |
@@ -42,6 +42,13 @@ RepoDNA provides 27 read-only MCP tools:
 | **Live** | `repodna_live_changes` | Recent bounded working-tree live architectural deltas | `target="."`, `limit=20` |
 | **Live** | `repodna_live_alerts` | Active/acknowledged/resolved live architectural & operational alerts | `target="."`, `status="ACTIVE"` |
 | **Live** | `repodna_live_context` | Combined live status, alerts, and recent working-tree deltas for AI agents | `target="."`, `limit=10` |
+| **Quality** | `repodna_code_quality` | Deep Code Intelligence quality summary, debt index, findings, and SARIF metadata | `target="."` |
+| **Quality** | `repodna_get_quality_findings` | Filtered/paginated `QUAL-001`..`QUAL-010` quality findings with evidence IDs | `target="."`, `category="complexity"`, `limit=50` |
+| **Quality** | `repodna_symbol_complexity` | Per-symbol cyclomatic, nesting-weighted complexity & AST contributors | `target="."`, `sort_by="cyclomatic"`, `limit=50` |
+| **Quality** | `repodna_find_duplicates` | Verified Type-1 / Type-2 structural clone groups with bounded coverage disclosure | `target="."`, `limit=50` |
+| **Quality** | `repodna_unused_candidates` | Conservative unused private/internal review candidates (never proven dead code) | `target="."`, `limit=50` |
+| **Quality** | `repodna_test_relationships` | Static AST/naming test-to-production mapping (NOT runtime code coverage) | `target="."`, `limit=50` |
+| **Quality** | `repodna_symbol_change_impact` | Symbol-level change impact & quality delta with coverage-loss guard | `target="."` |
 
 ---
 

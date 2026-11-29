@@ -82,11 +82,13 @@ class ImportResolver:
         all_file_ids: set[str],
         tsconfig_aliases: dict[str, list[str]] | None = None,
         go_modules: dict[str, str] | None = None,
+        cpp_include_dirs: list[str] | None = None,
     ) -> None:
         self.all_file_ids = all_file_ids
         self.tsconfig_aliases: dict[str, list[str]] = tsconfig_aliases or {}
         # go_modules maps module_name (e.g. "github.com/acme/app") -> repo_relative_dir (e.g. "" or "services/auth")
         self.go_modules: dict[str, str] = go_modules or {}
+        self.cpp_include_dirs: list[str] = list(cpp_include_dirs or [])
 
         self.stem_map: dict[str, str] = {}
         self.basename_map: dict[str, list[str]] = {}
@@ -172,6 +174,12 @@ class ImportResolver:
                 targets, ext_pkg, unres = self._resolve_go(source_file_id, src_dir, imp)
             elif language == "Rust":
                 targets, ext_pkg, unres = self._resolve_rust(source_file_id, src_dir, imp)
+            elif language == "C#":
+                targets, ext_pkg, unres = self._resolve_csharp(source_file_id, imp)
+            elif language == "Java":
+                targets, ext_pkg, unres = self._resolve_java(source_file_id, imp)
+            elif language in ("C", "C++", "C/C++ Header", "C++ Header"):
+                targets, ext_pkg, unres = self._resolve_c_cpp(source_file_id, src_dir, imp)
             else:
                 targets, ext_pkg, unres = self._resolve_generic(source_file_id, src_dir, imp)
 
@@ -489,6 +497,114 @@ class ImportResolver:
             return ([], None, None)
 
         return ([], segments[0], None)
+
+    def _resolve_csharp(
+        self, source_id: str, imp: RawImportStatement
+    ) -> tuple[list[str], str | None, UnresolvedReference | None]:
+        spec = imp.module_specifier.strip()
+        if not spec:
+            return ([], None, None)
+        if spec == "System" or spec.startswith(("System.", "Microsoft.", "Windows.")):
+            return ([], spec.split(".")[0], None)
+        rel_path = spec.replace(".", "/")
+        cs_matches = [
+            fid
+            for fid in self.all_file_ids
+            if fid.endswith(".cs")
+            and (
+                fid.endswith(f"/{rel_path}.cs")
+                or fid == f"{rel_path}.cs"
+                or f"/{rel_path}/" in f"/{fid}"
+            )
+        ]
+        if cs_matches:
+            return (sorted(cs_matches)[:8], None, None)
+        return ([], spec, None)
+
+    def _resolve_java(
+        self, source_id: str, imp: RawImportStatement
+    ) -> tuple[list[str], str | None, UnresolvedReference | None]:
+        spec = imp.module_specifier.strip()
+        if not spec:
+            return ([], None, None)
+        if spec.startswith(("java.", "javax.", "jakarta.", "sun.", "org.w3c.", "org.xml.")):
+            return ([], ".".join(spec.split(".")[:2]), None)
+        is_wildcard = spec.endswith(".*")
+        cleaned = spec[:-2] if is_wildcard else spec
+        rel_path = cleaned.replace(".", "/")
+        if is_wildcard:
+            matches = [
+                fid
+                for fid in self.all_file_ids
+                if fid.endswith(".java") and f"/{rel_path}/" in f"/{fid}"
+            ]
+            if matches:
+                return (sorted(matches)[:8], None, None)
+            return ([], cleaned, None)
+        exact = [
+            fid
+            for fid in self.all_file_ids
+            if fid.endswith(f"/{rel_path}.java") or fid == f"{rel_path}.java"
+        ]
+        if exact:
+            return (sorted(exact)[:4], None, None)
+        # Static member import `com.acme.Util.calc` -> try parent class `com/acme/Util.java`
+        if "." in cleaned:
+            parent_rel = cleaned.rsplit(".", 1)[0].replace(".", "/")
+            parent_exact = [
+                fid
+                for fid in self.all_file_ids
+                if fid.endswith(f"/{parent_rel}.java") or fid == f"{parent_rel}.java"
+            ]
+            if parent_exact:
+                return (sorted(parent_exact)[:4], None, None)
+        return ([], cleaned.split(".")[0], None)
+
+    def _resolve_c_cpp(
+        self, source_id: str, src_dir: PurePosixPath, imp: RawImportStatement
+    ) -> tuple[list[str], str | None, UnresolvedReference | None]:
+        spec = imp.module_specifier.strip().replace("\\", "/")
+        if not spec:
+            return ([], None, None)
+        # 1. Relative to source directory
+        norm = self._normalize_rel_path(src_dir, spec)
+        if norm and norm in self.all_file_ids:
+            return ([norm], None, None)
+        # 2. Direct repo-root or configured compile_commands.json include search dirs
+        if spec in self.all_file_ids:
+            return ([spec], None, None)
+        for inc_dir in self.cpp_include_dirs:
+            cand = f"{inc_dir.rstrip('/')}/{spec}".lstrip("/")
+            if cand in self.all_file_ids:
+                return ([cand], None, None)
+        # 3. Suffix match inside repository (e.g. include/fmt/core.h for "fmt/core.h")
+        suffix_matches = [fid for fid in self.all_file_ids if fid.endswith(f"/{spec}")]
+        if len(suffix_matches) == 1:
+            return ([suffix_matches[0]], None, None)
+        if len(suffix_matches) > 1:
+            return (
+                [sorted(suffix_matches)[0]],
+                None,
+                UnresolvedReference(
+                    source_file=source_id,
+                    raw_import=spec,
+                    line=imp.line,
+                    reason="ambiguous_header_include",
+                ),
+            )
+        # System header `<...>` vs missing local header `"..."`
+        if not imp.is_relative:
+            return ([], spec, None)
+        return (
+            [],
+            None,
+            UnresolvedReference(
+                source_file=source_id,
+                raw_import=spec,
+                line=imp.line,
+                reason="unresolvable_local_header",
+            ),
+        )
 
     def _resolve_generic(
         self, source_id: str, src_dir: PurePosixPath, imp: RawImportStatement

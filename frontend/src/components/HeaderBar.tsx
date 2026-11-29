@@ -60,6 +60,7 @@ interface HeaderBarProps {
   activeTab:
     | 'studio'
     | 'live'
+    | 'quality'
     | 'intelligence'
     | 'report'
     | 'guardian'
@@ -71,6 +72,7 @@ interface HeaderBarProps {
     tab:
       | 'studio'
       | 'live'
+      | 'quality'
       | 'intelligence'
       | 'report'
       | 'guardian'
@@ -438,6 +440,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </button>
             <button
               type="button"
+              data-testid="tab-quality-btn"
+              aria-label={t('quality.tabLabel', 'Quality')}
+              title={t('quality.title', 'Code Quality Workstation')}
+              onClick={() => onTabChange('quality')}
+              aria-pressed={activeTab === 'quality'}
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                activeTab === 'quality'
+                  ? 'bg-accent-solid text-white shadow-xs'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">{t('quality.tabLabel', 'Quality')}</span>
+            </button>
+            <button
+              type="button"
               data-testid="tab-intelligence-btn"
               aria-label={t('header.intelligenceTab', 'Intelligence')}
               title={t('header.intelligenceTab', 'Intelligence')}
@@ -556,7 +574,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             data-testid="open-command-palette-btn"
             onClick={onOpenCommandPalette}
-            aria-label={`${t('header.commandPalette')} (Ctrl+K)`}
+            title={`${t('header.commandPalette')} (Ctrl+K)`}
             className="px-2.5 py-1.5 rounded-lg bg-panel hover:bg-raised border border-line text-xs font-medium text-ink flex items-center gap-1.5 cursor-pointer"
           >
             <Command className="w-3.5 h-3.5 text-accent" aria-hidden="true" />

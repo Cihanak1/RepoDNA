@@ -162,6 +162,11 @@ class LiveSession:
         self._last_verified_file_hashes: dict[str, str] = {}
         self._known_snapshot_ids: set[str] = set()
         self._last_delta: LiveArchitectureDelta | None = None
+        self._quality_freshness = FreshnessLevel.UNKNOWN
+        self._quality_findings_count = 0
+        self._quality_snapshot_identity: str | None = None
+        self._quality_ruleset_fingerprint: str | None = None
+        self._last_quality_report: object | None = None
 
         # Operational diagnostics counters
         self._degraded_reason: str | None = None
@@ -990,6 +995,11 @@ class LiveSession:
 
                 self._last_verified_result = result
                 self._last_verified_snapshot_identity = after_snap_id
+                if (
+                    self._quality_snapshot_identity is not None
+                    and self._quality_snapshot_identity != after_snap_id
+                ):
+                    self._quality_freshness = FreshnessLevel.STALE
                 self._last_verified_file_hashes = dict(rec.file_hashes)
                 self._known_snapshot_ids.add(after_snap_id)
                 self._last_delta = delta
@@ -1199,6 +1209,79 @@ class LiveSession:
                 self._last_verified_snapshot_identity,
             )
 
+    def get_latest_quality_report(self, *, refresh: bool = True) -> tuple[object | None, FreshnessLevel]:
+        """
+        Return the latest QualityReport for this live session along with its independent
+        `quality_freshness` (strictly separated from core architecture `freshness`).
+        Never publishes a stale quality result as VERIFIED_CURRENT if the core snapshot
+        advanced while quality analysis was running.
+        """
+        from repodna.quality.engine import QualityIntelligenceEngine
+        from repodna.quality.models import FindingStatus, QualityReport
+
+        with self._lock:
+            snap_res = self._last_verified_result
+            snap_id = self._last_verified_snapshot_identity
+            cached_rep = self._last_quality_report
+            cached_snap = self._quality_snapshot_identity
+            cur_q_fresh = self._quality_freshness
+
+        if snap_res is None:
+            return None, FreshnessLevel.UNKNOWN
+        if not refresh or (cached_rep is not None and cached_snap == snap_id and cur_q_fresh == FreshnessLevel.VERIFIED_CURRENT):
+            return cached_rep, cur_q_fresh
+
+        with self._lock:
+            self._quality_freshness = FreshnessLevel.ANALYZING
+
+        report = QualityIntelligenceEngine.analyze(
+            root_path=self.root_resolved,
+            analysis=snap_res,
+            use_cache=self.use_cache,
+            cache=self._cache,
+        )
+
+        with self._lock:
+            # Guard against stale quality publication if core snapshot changed mid-analysis
+            if self._last_verified_snapshot_identity != snap_id or self._stop_event.is_set():
+                self._quality_freshness = FreshnessLevel.STALE
+                return report, FreshnessLevel.STALE
+            prev_active = (
+                {
+                    f.finding_id
+                    for f in cached_rep.findings
+                    if f.status == FindingStatus.ACTIVE
+                }
+                if isinstance(cached_rep, QualityReport)
+                else set()
+            )
+            curr_active = {
+                f.finding_id for f in report.findings if f.status == FindingStatus.ACTIVE
+            }
+            self._last_quality_report = report
+            self._quality_snapshot_identity = snap_id
+            self._quality_ruleset_fingerprint = report.ruleset_fingerprint
+            self._quality_findings_count = len(curr_active)
+            self._quality_freshness = FreshnessLevel.VERIFIED_CURRENT
+            self._state_version += 1
+
+        self._event_bus.publish(
+            LiveEventType.QUALITY_UPDATED,
+            {
+                "analysis_id": report.analysis_id,
+                "ruleset_fingerprint": report.ruleset_fingerprint,
+                "active_findings_count": len(curr_active),
+                "new_findings_count": len(curr_active - prev_active),
+                "resolved_findings_count": len(prev_active - curr_active),
+                "clone_groups_count": report.duplicates.total_clone_groups,
+                "unused_candidates_count": len(report.unused_candidates),
+                "quality_freshness": FreshnessLevel.VERIFIED_CURRENT.value,
+            },
+            snapshot_identity=snap_id,
+        )
+        self._persist_state()
+        return report, FreshnessLevel.VERIFIED_CURRENT
+
     def get_history(self, limit: int = 50) -> list[LiveHistoryEntry]:
         with self._lock:
             avail = set(self._known_snapshot_ids)
@@ -1269,6 +1352,10 @@ class LiveSession:
                 last_analysis_id=(
                     self._last_verified_result.analysis_id if self._last_verified_result else None
                 ),
+                quality_freshness=self._quality_freshness,
+                quality_findings_count=self._quality_findings_count,
+                quality_snapshot_identity=self._quality_snapshot_identity,
+                quality_ruleset_fingerprint=self._quality_ruleset_fingerprint,
                 latest_observed_change_generation=self._observed_change_generation,
                 published_change_generation=self._published_change_generation,
                 pending_changes_count=pending_cnt,

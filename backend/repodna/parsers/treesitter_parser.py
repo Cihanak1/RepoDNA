@@ -70,6 +70,10 @@ def _init_treesitter_parsers() -> None:
             ("tsx", "tree_sitter_typescript", "language_tsx"),
             ("go", "tree_sitter_go", "language"),
             ("rust", "tree_sitter_rust", "language"),
+            ("c_sharp", "tree_sitter_c_sharp", "language"),
+            ("java", "tree_sitter_java", "language"),
+            ("c", "tree_sitter_c", "language"),
+            ("cpp", "tree_sitter_cpp", "language"),
         ]
         for key, mod_name, fn_name in loaders:
             try:
@@ -90,7 +94,11 @@ def get_parser_engine_summary() -> dict[str, str]:
         "JavaScript / JSX": _TS_AVAILABLE.get("javascript", "static-ast-fallback"),
         "Go": _TS_AVAILABLE.get("go", "static-ast-fallback"),
         "Rust": _TS_AVAILABLE.get("rust", "static-ast-fallback"),
-        "C / C++ / Java / C#": "static-include-import-scanner",
+        "C#": _TS_AVAILABLE.get("c_sharp", "static-include-import-scanner"),
+        "Java": _TS_AVAILABLE.get("java", "static-include-import-scanner"),
+        "C": _TS_AVAILABLE.get("c", "static-include-import-scanner"),
+        "C++": _TS_AVAILABLE.get("cpp", "static-include-import-scanner"),
+        "Kotlin": "static-include-import-scanner",
     }
 
 
@@ -557,6 +565,214 @@ def _parse_partial_static(content: str, language: str) -> tuple[list[RawImportSt
     return imports, symbols[:60], "static-scanner"
 
 
+def _parse_csharp_treesitter(
+    content: str, source_bytes: bytes
+) -> tuple[list[RawImportStatement], list[SymbolItem], str, bool]:
+    _init_treesitter_parsers()
+    ts_parser = _TS_PARSERS.get("c_sharp")
+    if ts_parser is None:
+        imps, syms, eng = _parse_partial_static(content, "C#")
+        return imps, syms, eng, False
+
+    imports: list[RawImportStatement] = []
+    symbols: list[SymbolItem] = []
+    try:
+        tree = ts_parser.parse(source_bytes)
+        has_err = bool(tree.root_node.has_error)
+        stack = [tree.root_node]
+        while stack:
+            node = stack.pop()
+            ntype = node.type
+            line_no = node.start_point[0] + 1
+            if ntype == "using_directive":
+                raw = _node_text(source_bytes, node).strip().rstrip(";").strip()
+                cleaned = re.sub(r"^(?:global\s+)?using\s+(?:static\s+)?", "", raw).strip()
+                alias_names: list[str] = []
+                if "=" in cleaned:
+                    alias, target = cleaned.split("=", 1)
+                    alias_names = [alias.strip()]
+                    cleaned = target.strip()
+                if cleaned:
+                    imports.append(
+                        RawImportStatement(
+                            module_specifier=cleaned,
+                            imported_names=alias_names or [cleaned.split(".")[-1]],
+                            line=line_no,
+                        )
+                    )
+            elif ntype in (
+                "class_declaration",
+                "interface_declaration",
+                "struct_declaration",
+                "record_declaration",
+                "enum_declaration",
+                "method_declaration",
+                "constructor_declaration",
+                "property_declaration",
+            ):
+                name_node = node.child_by_field_name("name")
+                if name_node is not None:
+                    kind = ntype.removesuffix("_declaration")
+                    symbols.append(
+                        SymbolItem(
+                            name=_node_text(source_bytes, name_node).strip(),
+                            kind=kind,
+                            line=line_no,
+                        )
+                    )
+            stack.extend(reversed(node.children))
+        return imports, symbols[:120], "tree-sitter-c-sharp", has_err
+    except Exception:
+        imps, syms, eng = _parse_partial_static(content, "C#")
+        return imps, syms, eng, True
+
+
+def _parse_java_treesitter(
+    content: str, source_bytes: bytes
+) -> tuple[list[RawImportStatement], list[SymbolItem], str, bool]:
+    _init_treesitter_parsers()
+    ts_parser = _TS_PARSERS.get("java")
+    if ts_parser is None:
+        imps, syms, eng = _parse_partial_static(content, "Java")
+        return imps, syms, eng, False
+
+    imports: list[RawImportStatement] = []
+    symbols: list[SymbolItem] = []
+    try:
+        tree = ts_parser.parse(source_bytes)
+        has_err = bool(tree.root_node.has_error)
+        stack = [tree.root_node]
+        while stack:
+            node = stack.pop()
+            ntype = node.type
+            line_no = node.start_point[0] + 1
+            if ntype == "import_declaration":
+                raw = _node_text(source_bytes, node).strip().rstrip(";").strip()
+                cleaned = re.sub(r"^import\s+(?:static\s+)?", "", raw).strip()
+                if cleaned:
+                    imports.append(
+                        RawImportStatement(
+                            module_specifier=cleaned,
+                            imported_names=[cleaned.split(".")[-1]],
+                            line=line_no,
+                        )
+                    )
+            elif ntype in (
+                "class_declaration",
+                "interface_declaration",
+                "enum_declaration",
+                "record_declaration",
+                "method_declaration",
+                "constructor_declaration",
+            ):
+                name_node = node.child_by_field_name("name")
+                if name_node is not None:
+                    kind = ntype.removesuffix("_declaration")
+                    symbols.append(
+                        SymbolItem(
+                            name=_node_text(source_bytes, name_node).strip(),
+                            kind=kind,
+                            line=line_no,
+                        )
+                    )
+            stack.extend(reversed(node.children))
+        return imports, symbols[:120], "tree-sitter-java", has_err
+    except Exception:
+        imps, syms, eng = _parse_partial_static(content, "Java")
+        return imps, syms, eng, True
+
+
+def _extract_c_declarator_name(source_bytes: bytes, node: Any) -> str | None:
+    cur = node
+    for _ in range(12):
+        if cur is None:
+            return None
+        if cur.type in ("identifier", "field_identifier", "type_identifier", "destructor_name", "qualified_identifier"):
+            return _node_text(source_bytes, cur).strip()
+        decl = cur.child_by_field_name("declarator")
+        if decl is not None:
+            cur = decl
+            continue
+        name = cur.child_by_field_name("name")
+        if name is not None:
+            return _node_text(source_bytes, name).strip()
+        found = None
+        for ch in cur.named_children:
+            if ch.type in ("identifier", "field_identifier", "destructor_name", "qualified_identifier", "function_declarator", "pointer_declarator", "reference_declarator"):
+                found = ch
+                break
+        if found is None:
+            return None
+        cur = found
+    return None
+
+
+def _parse_c_cpp_treesitter(
+    content: str, source_bytes: bytes, parser_key: str, language: str
+) -> tuple[list[RawImportStatement], list[SymbolItem], str, bool]:
+    _init_treesitter_parsers()
+    ts_parser = _TS_PARSERS.get(parser_key)
+    if ts_parser is None:
+        imps, syms, eng = _parse_partial_static(content, language)
+        return imps, syms, eng, False
+
+    imports: list[RawImportStatement] = []
+    symbols: list[SymbolItem] = []
+    try:
+        tree = ts_parser.parse(source_bytes)
+        has_err = bool(tree.root_node.has_error)
+        stack = [tree.root_node]
+        while stack:
+            node = stack.pop()
+            ntype = node.type
+            line_no = node.start_point[0] + 1
+            if ntype == "preproc_include":
+                path_node = node.child_by_field_name("path")
+                if path_node is not None:
+                    raw_inc = _node_text(source_bytes, path_node).strip()
+                    is_local = raw_inc.startswith('"')
+                    header = raw_inc.strip('<>" ')
+                    if header:
+                        imports.append(
+                            RawImportStatement(
+                                module_specifier=header,
+                                line=line_no,
+                                is_relative=is_local,
+                            )
+                        )
+            elif ntype == "function_definition":
+                decl = node.child_by_field_name("declarator")
+                fname = _extract_c_declarator_name(source_bytes, decl)
+                if fname:
+                    symbols.append(SymbolItem(name=fname, kind="function", line=line_no))
+            elif ntype in ("struct_specifier", "class_specifier", "enum_specifier"):
+                name_node = node.child_by_field_name("name")
+                if name_node is not None and node.child_by_field_name("body") is not None:
+                    kind = ntype.removesuffix("_specifier")
+                    symbols.append(
+                        SymbolItem(
+                            name=_node_text(source_bytes, name_node).strip(),
+                            kind=kind,
+                            line=line_no,
+                        )
+                    )
+            elif ntype in ("preproc_def", "preproc_function_def"):
+                name_node = node.child_by_field_name("name")
+                if name_node is not None:
+                    symbols.append(
+                        SymbolItem(
+                            name=_node_text(source_bytes, name_node).strip(),
+                            kind="macro",
+                            line=line_no,
+                        )
+                    )
+            stack.extend(reversed(node.children))
+        return imports, symbols[:120], f"tree-sitter-{parser_key}", has_err
+    except Exception:
+        imps, syms, eng = _parse_partial_static(content, language)
+        return imps, syms, eng, True
+
+
 def parse_source_file(filename: str, extension: str, content: str) -> ParsedFileData:
     """Parse a single text file and extract line metrics, AST imports, and symbols."""
     language, support_level, comment_prefix = detect_language(filename, extension)
@@ -575,6 +791,7 @@ def parse_source_file(filename: str, extension: str, content: str) -> ParsedFile
 
     source_bytes = content.encode("utf-8", errors="replace")
     ext = extension.lower()
+    has_syntax_error = False
 
     if ext == ".py":
         imports, symbols, engine = _parse_python(content, source_bytes)
@@ -588,6 +805,14 @@ def parse_source_file(filename: str, extension: str, content: str) -> ParsedFile
         imports, symbols, engine = _parse_go_treesitter(content, source_bytes)
     elif ext == ".rs":
         imports, symbols, engine = _parse_rust_treesitter(content, source_bytes)
+    elif ext == ".cs":
+        imports, symbols, engine, has_syntax_error = _parse_csharp_treesitter(content, source_bytes)
+    elif ext == ".java":
+        imports, symbols, engine, has_syntax_error = _parse_java_treesitter(content, source_bytes)
+    elif ext == ".c":
+        imports, symbols, engine, has_syntax_error = _parse_c_cpp_treesitter(content, source_bytes, "c", language)
+    elif ext in (".cpp", ".cc", ".hpp", ".h"):
+        imports, symbols, engine, has_syntax_error = _parse_c_cpp_treesitter(content, source_bytes, "cpp", language)
     else:
         imports, symbols, engine = _parse_partial_static(content, language)
 
@@ -601,4 +826,5 @@ def parse_source_file(filename: str, extension: str, content: str) -> ParsedFile
         raw_imports=imports,
         symbols=symbols,
         parser_used=engine,
+        has_syntax_error=has_syntax_error,
     )

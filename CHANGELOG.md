@@ -4,6 +4,30 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-11-29
+
+### Added
+- **Multilingual Tree-sitter AST & Safe Project Metadata (`repodna.parsers`, `repodna.brain`)**:
+  - Added MIT-licensed `tree-sitter-c-sharp`, `tree-sitter-java`, `tree-sitter-c`, and `tree-sitter-cpp` grammars, parsers, import/include resolvers, and deep symbol/scope/reference extractors (`multilang_extractors.py`) with `has_syntax_error` transparency and automatic grammar-unavailable degradation (`capabilities.py`).
+  - Added safe read-only project metadata readers (`project_metadata.py`) for `.csproj`, `pom.xml`, `build.gradle`, and `compile_commands.json` with explicit XXE (`<!DOCTYPE`/`<!ENTITY`) rejection and repository-root path containment.
+  - Extended `SymbolKind` (`ENUM`, `RECORD`, `CONSTRUCTOR`, `DESTRUCTOR`, `PROPERTY`, `FIELD`, `EVENT`, `NAMESPACE`, `MACRO`) and `SymbolDefinition` (`qualified_name`, `namespace_name`, `visibility`, `annotations`, `is_partial`, `is_override`, `has_syntax_error`) while keeping deterministic `symbol_id` backward-compatible.
+  - Added all 4 new Tree-sitter grammar versions and `.repodna/quality.yml` / `compile_commands.json` to `performance/identity.py` cache fingerprints.
+- **Deep Code Intelligence Quality Engines (`repodna.quality`)**:
+  - **Complexity Engine (`complexity.py`)**: Iterative depth-capped AST walk (`_MAX_AST_DEPTH=128`) computing cyclomatic complexity, nesting-weighted complexity, max nesting depth, and line-level `ComplexityContributor` records; returns `None` (never `0`) for unsupported languages.
+  - **Duplicate Detection (`duplicates.py`)**: Bounded Winnowing k-gram Type-1 and Type-2 normalized clone detector with exact token-slice verification, generated/Designer file exclusion, and explicit `incomplete_coverage` disclosure.
+  - **Conservative Unused Candidates (`unused.py`)**: Identifies unreferenced private/internal functions and methods while protecting public APIs, overrides, framework/DI annotations, and WinForms `Control_Event` handlers.
+  - **Static Test Relationship Mapping (`test_mapping.py`)**: Maps `direct_static_reference`, `indirect_static_reference`, `naming_candidate`, `no_observed_relationship`, and `unknown_unsupported` across pytest/unittest, Jest/Vitest, Go testing, Rust `#[test]`, xUnit/NUnit/MSTest, JUnit/TestNG, and C/C++ test suites with explicit non-runtime-coverage disclosure.
+  - **AST Security Signals (`security_signals.py`)**: Structural AST indicators (`QUAL-008`..`QUAL-010`) ignoring comments/strings with strict `[REDACTED]` credential masking.
+  - **Rule Engine, Debt, Symbol Impact & SARIF 2.1.0 (`config.py`, `rules.py`, `debt.py`, `impact.py`, `sarif.py`)**: Strict `.repodna/quality.yml` loader (256 KB cap, unknown rule rejection, deterministic `ruleset_fingerprint`), line-movement-resistant `qf_<hash>` IDs, explicit `SUPPRESSED` findings, coverage-loss guard (`UNKNOWN_COVERAGE_LOSS`), and SARIF 2.1.0 export.
+- **Performance Cache, Live Engine, API, CLI, 34-Tool MCP & Web UI**:
+  - Added ruleset-fingerprinted `quality_reports` table in `PersistentPerformanceCache` (`SQLite WAL`) and independent `quality_freshness` + `QUALITY_UPDATED` SSE events in `LiveSession`.
+  - Added paginated REST endpoints (`/api/capabilities`, `/api/analyses/{id}/quality` with `?format=sarif`, `/findings`, `/complexity`, `/duplicates`, `/unused-code`, `/test-map`, `/symbol-impact`, `/api/live/sessions/{id}/quality`).
+  - Added CLI commands `quality`, `complexity`, `duplicates`, `unused`, `test-map` and 7 read-only MCP tools (`34` total).
+  - Added `CodeQualityWorkstationView.tsx` with 7 sub-tabs, SARIF 2.1.0 export, graph cross-navigation, TR/EN localization, and WCAG 2.2 AA compliance (also fixed `label-content-name-mismatch` on `HeaderBar.tsx` Command Palette button).
+- **Verification, 11-Repository Benchmarks & Documentation**:
+  - Added `test_multilang_ast_and_capabilities.py`, `test_quality_engines_and_security.py`, `test_quality_differential_api_cli_mcp.py`, `quality-workstation.test.tsx`, and real-browser Chromium + Edge `e2e/deep-code-intelligence.spec.ts` (`319` backend + `48` frontend + `2` E2E passed).
+  - Benchmarked 11 real open-source repositories across 9 languages (`benchmarks/run_v010_intelligence_benchmarks.py`) and published full technical docs under `docs/intelligence/` and `docs/design/ADR-005-DEEP-CODE-INTELLIGENCE.md`.
+
 ## [0.9.0] - 2026-11-29
 
 ### Added

@@ -30,6 +30,7 @@ interface CommandPaletteDialogProps {
     tab:
       | 'studio'
       | 'live'
+      | 'quality'
       | 'intelligence'
       | 'report'
       | 'guardian'

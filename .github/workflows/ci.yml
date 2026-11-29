@@ -40,11 +40,12 @@ jobs:
       - name: Verify CLI Standalone Scanner
         run: python -m repodna.cli.main analyze . --format json --output /tmp/repodna-self.json
 
-      - name: Verify CLI Architecture Guardian and Passport
+      - name: Verify CLI Architecture Guardian, Passport, and Quality SARIF
         run: |
           python -m repodna.cli.main passport generate . --format json --output /tmp/repodna-passport.json
           python -m repodna.cli.main passport validate /tmp/repodna-passport.json
           python -m repodna.cli.main guardian check . --base HEAD --head HEAD --format markdown
+          python -m repodna.cli.main quality . --format sarif --output /tmp/repodna-quality.sarif
 
   frontend:
     name: Frontend (TypeScript, Vitest, Vite Build)
@@ -129,7 +130,7 @@ jobs:
       - name: Run Playwright Chromium E2E Suite
         working-directory: frontend
         run: |
-          npx playwright test e2e/intelligence-workstation.spec.ts e2e/timemachine.spec.ts e2e/advisor.spec.ts e2e/performance.spec.ts e2e/live-architecture.spec.ts --project=chromium
+          npx playwright test e2e/intelligence-workstation.spec.ts e2e/timemachine.spec.ts e2e/advisor.spec.ts e2e/performance.spec.ts e2e/live-architecture.spec.ts e2e/deep-code-intelligence.spec.ts --project=chromium
 
       - name: Upload E2E Design & Workstation Screenshots
         if: always()
@@ -159,12 +160,13 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
-      - name: Run Performance, Incremental, Differential & Security Tests
+      - name: Run Performance, Live, Multilingual AST & Quality Intelligence Tests
         run: |
-          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_cache_concurrency_and_safety.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py backend/tests/test_live_unit.py backend/tests/test_live_integration_and_concurrency.py backend/tests/test_live_differential.py -v
+          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_cache_concurrency_and_safety.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py backend/tests/test_live_unit.py backend/tests/test_live_integration_and_concurrency.py backend/tests/test_live_differential.py backend/tests/test_multilang_ast_and_capabilities.py backend/tests/test_quality_engines_and_security.py backend/tests/test_quality_differential_api_cli_mcp.py -v
 
-      - name: Verify Performance & Live CLI Commands
+      - name: Verify Performance, Live & Quality CLI Commands
         run: |
           python -m repodna.cli.main performance report . --format json
           python -m repodna.cli.main cache stats --format json
           python -m repodna.cli.main watch . --format jsonl --polling --duration 2.0
+          python -m repodna.cli.main quality . --format sarif --no-cache --output repodna-ci-quality.sarif

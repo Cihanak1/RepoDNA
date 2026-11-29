@@ -1,4 +1,14 @@
 import type {
+  CloneGroup,
+  PaginatedResponse,
+  QualityFinding,
+  QualityOverviewResponse,
+  SymbolComplexityMetric,
+  SymbolImpactReport,
+  TestMappingEntry,
+  UnusedCodeCandidate,
+} from '../types/quality';
+import type {
   HistoricalCommitsResponse,
   HistoricalDiffResult,
   HistoricalEvidenceBlobResponse,
@@ -565,5 +575,108 @@ export async function acknowledgeLiveAlert(
 export function getLiveEventsUrl(sessionId: string, lastEventId?: string | null): string {
   const qs = lastEventId ? `?last_event_id=${encodeURIComponent(lastEventId)}` : '';
   return `${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/events${qs}`;
+}
+
+// --- Deep Code Intelligence Quality API (v0.10.0) ---
+
+export async function fetchQualityOverview(
+  analysisId: string,
+  useCache: boolean = true
+): Promise<QualityOverviewResponse> {
+  const resp = await fetch(
+    `${API_BASE}/analyses/${encodeURIComponent(analysisId)}/quality?use_cache=${useCache ? 'true' : 'false'}`
+  );
+  return handleResponse<QualityOverviewResponse>(resp);
+}
+
+export function getQualitySarifUrl(analysisId: string): string {
+  return `${API_BASE}/analyses/${encodeURIComponent(analysisId)}/quality?format=sarif`;
+}
+
+export async function fetchQualityFindings(
+  analysisId: string,
+  params: {
+    q?: string;
+    category?: string;
+    severity?: string;
+    confidence?: string;
+    language?: string;
+    file_path?: string;
+    rule_id?: string;
+    status?: string;
+    offset?: number;
+    limit?: number;
+  } = {}
+): Promise<PaginatedResponse<QualityFinding>> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  });
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/findings?${qs.toString()}`);
+  return handleResponse<PaginatedResponse<QualityFinding>>(resp);
+}
+
+export async function fetchQualityComplexity(
+  analysisId: string,
+  params: {
+    q?: string;
+    language?: string;
+    file_path?: string;
+    sort_by?: 'cyclomatic' | 'nesting' | 'length' | 'parameters';
+    offset?: number;
+    limit?: number;
+  } = {}
+): Promise<PaginatedResponse<SymbolComplexityMetric>> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  });
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/complexity?${qs.toString()}`);
+  return handleResponse<PaginatedResponse<SymbolComplexityMetric>>(resp);
+}
+
+export async function fetchQualityDuplicates(
+  analysisId: string,
+  params: { language?: string; clone_type?: string; offset?: number; limit?: number } = {}
+): Promise<PaginatedResponse<CloneGroup>> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  });
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/duplicates?${qs.toString()}`);
+  return handleResponse<PaginatedResponse<CloneGroup>>(resp);
+}
+
+export async function fetchQualityUnused(
+  analysisId: string,
+  params: { language?: string; confidence?: string; offset?: number; limit?: number } = {}
+): Promise<PaginatedResponse<UnusedCodeCandidate>> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  });
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/unused-code?${qs.toString()}`);
+  return handleResponse<PaginatedResponse<UnusedCodeCandidate>>(resp);
+}
+
+export async function fetchQualityTestMap(
+  analysisId: string,
+  params: { relationship?: string; language?: string; offset?: number; limit?: number } = {}
+): Promise<PaginatedResponse<TestMappingEntry>> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  });
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/test-map?${qs.toString()}`);
+  return handleResponse<PaginatedResponse<TestMappingEntry>>(resp);
+}
+
+export async function fetchQualitySymbolImpact(
+  analysisId: string,
+  baseAnalysisId?: string
+): Promise<SymbolImpactReport> {
+  const qs = baseAnalysisId ? `?base_analysis_id=${encodeURIComponent(baseAnalysisId)}` : '';
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/symbol-impact${qs}`);
+  return handleResponse<SymbolImpactReport>(resp);
 }
 

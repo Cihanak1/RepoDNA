@@ -1,7 +1,7 @@
 @echo off
 setlocal
 echo ===================================================
-echo   RepoDNA v0.9.0 — Repository Intelligence Platform
+echo   RepoDNA v0.10.0 — Repository Intelligence Platform
 echo ===================================================
 echo.
 

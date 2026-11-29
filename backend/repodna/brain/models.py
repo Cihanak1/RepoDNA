@@ -21,6 +21,15 @@ class SymbolKind(StrEnum):
     IMPORT = "import"
     EXPORT = "export"
     STRUCT = "struct"
+    ENUM = "enum"
+    RECORD = "record"
+    CONSTRUCTOR = "constructor"
+    DESTRUCTOR = "destructor"
+    PROPERTY = "property"
+    FIELD = "field"
+    EVENT = "event"
+    NAMESPACE = "namespace"
+    MACRO = "macro"
     VARIABLE = "variable"
     CONSTANT = "constant"
 
@@ -112,6 +121,21 @@ class SymbolDefinition(BaseModel):
     container_name: str | None = Field(
         default=None, description="Parent class or namespace name containing this symbol."
     )
+    qualified_name: str | None = Field(
+        default=None, description="Scoped qualified name (e.g. Namespace.Class.Method)."
+    )
+    namespace_name: str | None = Field(
+        default=None, description="Enclosing namespace, package, or module path if declared."
+    )
+    visibility: str = Field(
+        default="unknown", description="Static visibility (public, internal, protected, private, package_private, static, unknown)."
+    )
+    annotations: list[str] = Field(
+        default_factory=list, description="Attached decorators, attributes, or annotations."
+    )
+    is_partial: bool = Field(default=False, description="True for C# partial types/methods.")
+    is_override: bool = Field(default=False, description="True for override/virtual/abstract/interface implementations.")
+    has_syntax_error: bool = Field(default=False, description="True if extracted from a file/node containing Tree-sitter syntax errors.")
     signature: str | None = Field(default=None, description="Declaration signature or header.")
     docstring: str | None = Field(default=None, description="Associated docstring or summary.")
     is_exported: bool = Field(default=True, description="Whether symbol is exported or public.")

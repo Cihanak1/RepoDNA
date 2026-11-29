@@ -34,6 +34,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { IntelligenceWorkstation } from './components/IntelligenceWorkstation';
 import { Launchpad } from './components/Launchpad';
 import { LiveWorkstationView } from './components/LiveWorkstationView';
+import { CodeQualityWorkstationView } from './components/CodeQualityWorkstationView';
 import { OnboardingTour } from './components/OnboardingTour';
 import { PanelResizer } from './components/PanelResizer';
 import { PassportViewer } from './components/PassportViewer';
@@ -111,6 +112,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
     | 'studio'
     | 'live'
+    | 'quality'
     | 'intelligence'
     | 'report'
     | 'guardian'
@@ -1112,6 +1114,13 @@ export const App: React.FC = () => {
             result={result}
             defaultWorkspacePath={defaultWorkspacePath}
             workstationMode={workstationMode}
+          />
+        ) : activeTab === 'quality' ? (
+          <CodeQualityWorkstationView
+            analysisId={result?.analysis_id ?? null}
+            workstationMode={workstationMode}
+            qualityFreshness={liveSession?.quality_freshness ?? null}
+            onInspectFileInGraph={handleSelectFileFromReport}
           />
         ) : activeTab === 'advisor' ? (
           <RefactoringAdvisorView

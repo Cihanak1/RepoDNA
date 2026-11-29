@@ -1,14 +1,38 @@
 # RepoDNA — Developer Repository Intelligence Platform
 
 [![CI](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml/badge.svg)](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.9.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
+[![Release](https://img.shields.io/badge/release-v0.10.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-**RepoDNA** is an evidence-based repository intelligence and live architecture platform for local source directories and public GitHub repositories.
+**RepoDNA** is an evidence-based repository intelligence, deep code quality, and live architecture platform for local source directories and public GitHub repositories.
 
-Built for AI coding agents, software architects, and engineering teams, RepoDNA combines a real-time **Live Architecture Engine**, a persistent SQLite WAL **Performance Engine**, deep Tree-sitter AST symbol indexing, deterministic cross-module reference tracing, architectural guardrails, graph-theoretic refactoring advisory, and cryptographic evidence citations inside a local-first workstation.
+Built for AI coding agents, software architects, and engineering teams, RepoDNA combines **Deep Code Intelligence** (9-language Tree-sitter AST analysis for Python, TypeScript, JavaScript, Go, Rust, C#, Java, C, and C++, explainable complexity, Winnowing Type-1/Type-2 clone detection, conservative unused-code candidates, static test mapping, AST security signals, and SARIF 2.1.0), a real-time **Live Architecture Engine**, a persistent SQLite WAL **Performance Engine**, architectural guardrails, graph-theoretic refactoring advisory, and cryptographic evidence citations inside a local-first workstation.
+
+---
+
+## Deep Code Intelligence (v0.10.0 Release)
+
+RepoDNA v0.10.0 expands RepoDNA into a 9-language **Deep Code Intelligence** workstation with zero target-code execution, strict static-analysis honesty, ruleset-fingerprinted SQLite WAL caching, and full SARIF 2.1.0 / CLI / MCP / Web UI support:
+
+| Quality Overview & Debt Hotspots (1440px) | C# AST Complexity Contributors (1920px) | Verified Type-2 Clone Groups (1920px) |
+| :---: | :---: | :---: |
+| ![Quality Overview](./docs/design/after/quality-overview-1440.png) | ![Quality Complexity](./docs/design/after/quality-complexity-1920.png) | ![Quality Duplicates](./docs/design/after/quality-duplicates-1920.png) |
+
+| Turkish Localization (`TR`, 1366px) | Tablet Responsive View (768px) | Mobile Responsive View (390px) |
+| :---: | :---: | :---: |
+| ![Quality Turkish](./docs/design/after/quality-turkish-1366.png) | ![Quality Tablet](./docs/design/after/quality-tablet-768.png) | ![Quality Mobile](./docs/design/after/quality-mobile-390.png) |
+
+### Deep Code Intelligence Core Capabilities
+- **9-Language Tree-sitter AST & Safe Metadata Readers**: Adds MIT-licensed `tree-sitter-c-sharp`, `tree-sitter-java`, `tree-sitter-c`, and `tree-sitter-cpp` grammars alongside Python, TypeScript, JavaScript, Go, and Rust, plus XXE-safe / path-bounded read-only readers for `.csproj`, `pom.xml`, `build.gradle`, and `compile_commands.json` (`docs/intelligence/LANGUAGE-CAPABILITIES.md`).
+- **Explainable Complexity Engine (`repodna.quality.complexity`)**: Iterative depth-capped AST walk computing cyclomatic complexity, nesting-weighted complexity, nesting depth, and line-level `ComplexityContributor` breakdowns — returning `None` (never fake `0`) for unsupported languages.
+- **Verified Type-1 / Type-2 Clone Detection (`repodna.quality.duplicates`)**: Bounded Winnowing k-gram index with exact normalized token-slice verification, generated/Designer file exclusion, and explicit `incomplete_coverage` disclosure when bounded caps trigger.
+- **Conservative Unused Candidates & Static Test Mapping**: Protects public APIs, overrides, framework/DI annotations, and WinForms `Control_Event` handlers; maps static test relationships across pytest/unittest, Jest/Vitest, Go testing, Rust `#[test]`, xUnit/NUnit/MSTest, JUnit/TestNG, and C/C++ test suites while explicitly disclosing it is **NOT** runtime code coverage.
+- **AST Security Signals, Configurable Rules (`QUAL-001`..`QUAL-010`) & SARIF 2.1.0**: AST-only structural security indicators with strict `[REDACTED]` secret masking, `.repodna/quality.yml` ruleset fingerprinting with automatic SQLite WAL cache invalidation, explicit `SUPPRESSED` finding visibility, line-movement-resistant `qf_<hash>` IDs, and SARIF 2.1.0 export via REST API and CLI (`repodna quality|complexity|duplicates|unused|test-map`).
+- **34 Read-Only MCP Tools & Live Quality Freshness**: Adds 7 read-only Deep Code Intelligence MCP tools (`repodna_code_quality`, `repodna_get_quality_findings`, `repodna_symbol_complexity`, `repodna_find_duplicates`, `repodna_unused_candidates`, `repodna_test_relationships`, `repodna_symbol_change_impact`) and tracks `quality_freshness` independently of core `freshness` inside Live sessions.
+- **Verified 11-Repository Multilingual Benchmarks** (raw JSON in [`benchmarks/results/v010_intelligence_benchmarks.json`](./benchmarks/results/v010_intelligence_benchmarks.json), report in [`docs/intelligence/BENCHMARKS.md`](./docs/intelligence/BENCHMARKS.md)):
+  - Benchmarked across `RepoDNA`, `psf/requests`, `pallets/flask`, `colinhacks/zod`, `expressjs/express`, `go-chi/chi`, `BurntSushi/ripgrep`, **`DapperLib/Dapper` (C#)**, **`google/gson` (Java)**, **`jqlang/jq` (C)**, and **`fmtlib/fmt` (C++)** with `11/11` warm cache hits (**60×–306×** warm speedup) and **`322.78 MB`** peak RSS.
 
 ---
 
