@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from repodna import __version__
 from repodna.advisor import (
@@ -921,6 +922,84 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "-o", "--output", type=str, default=None, help="Optional output file path."
     )
 
+    # watch (Live Architecture Engine v0.9.0)
+    watch_p = sub.add_parser(
+        "watch",
+        help="Continuously monitor a local repository for verified architectural deltas and alerts.",
+    )
+    watch_p.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Local repository directory to watch (default: current directory).",
+    )
+    watch_p.add_argument(
+        "--debounce-ms",
+        type=int,
+        default=350,
+        help="Event debounce window in milliseconds (default: 350).",
+    )
+    watch_p.add_argument(
+        "--max-wait-ms",
+        type=int,
+        default=2000,
+        help="Maximum batch wait cap in milliseconds under continuous edits (default: 2000).",
+    )
+    watch_p.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="Optional bounded worker limit for parallel file I/O and parsing.",
+    )
+    watch_p.add_argument(
+        "--format",
+        choices=["table", "jsonl"],
+        default="table",
+        help="Output stream format: human-readable 'table' or machine-readable 'jsonl' (default: table).",
+    )
+    watch_p.add_argument(
+        "--polling",
+        action="store_true",
+        default=False,
+        help="Use pure-Python polling fallback instead of native filesystem notifications.",
+    )
+    watch_p.add_argument(
+        "--reconcile-interval",
+        type=float,
+        default=60.0,
+        help="Periodic authoritative SHA-256 reconciliation interval in seconds (default: 60).",
+    )
+    watch_p.add_argument(
+        "--max-files",
+        type=int,
+        default=2500,
+        help="Maximum number of files to scan (default: 2500).",
+    )
+    watch_p.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="Per-analysis timeout in seconds (default: 60).",
+    )
+    watch_p.add_argument(
+        "--no-cache",
+        action="store_true",
+        default=False,
+        help="Bypass persistent SQLite WAL cache.",
+    )
+    watch_p.add_argument(
+        "--duration",
+        type=float,
+        default=None,
+        help="Optional bounded watch duration in seconds before clean exit.",
+    )
+    watch_p.add_argument(
+        "--max-events",
+        type=int,
+        default=None,
+        help="Optional maximum number of streamed events before clean exit.",
+    )
+
     return parser
 
 
@@ -1731,6 +1810,171 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(output_text)
             return 0
+
+    if args.command == "watch":
+        import queue
+        import signal
+        import time
+
+        from repodna.live import (
+            LiveEventType,
+            LiveResourceLimits,
+            LiveSessionCreateRequest,
+            LiveSessionManager,
+        )
+
+        if _detect_source_type(args.target) != SourceType.LOCAL:
+            print(
+                "[SECURITY ERROR] (REMOTE_WATCH_UNSUPPORTED): Live watch supports local directories only.",
+                file=sys.stderr,
+            )
+            return 2
+
+        try:
+            watch_req = LiveSessionCreateRequest(
+                target=args.target,
+                limits=ScanLimits(max_files=args.max_files, timeout_seconds=args.timeout),
+                live_limits=LiveResourceLimits(
+                    debounce_ms=args.debounce_ms,
+                    max_batch_wait_ms=args.max_wait_ms,
+                    reconcile_interval_seconds=args.reconcile_interval,
+                    workers=args.workers,
+                ),
+                force_polling=bool(args.polling),
+                use_cache=not args.no_cache,
+            )
+        except Exception as exc:
+            print(f"[ERROR] Invalid watch configuration: {exc}", file=sys.stderr)
+            return 1
+
+        live_mgr = LiveSessionManager(max_concurrent_sessions=1)
+        try:
+            session = live_mgr.create_session(watch_req, wait_initial_seconds=0.0)
+        except SecurityValidationError as exc:
+            print(f"[SECURITY ERROR] ({exc.code}): {exc.message}", file=sys.stderr)
+            return 2
+        except Exception as exc:
+            print(f"[ERROR] Failed to start live watch session: {exc}", file=sys.stderr)
+            return 1
+
+        sub_id, ev_queue = session.event_bus.subscribe_sync()
+        stop_requested = False
+
+        def _handle_sig(_signum: int, _frame: object) -> None:
+            nonlocal stop_requested
+            stop_requested = True
+
+        prev_sigint = signal.getsignal(signal.SIGINT)
+        prev_sigterm = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
+        try:
+            signal.signal(signal.SIGINT, _handle_sig)
+            if hasattr(signal, "SIGTERM"):
+                signal.signal(signal.SIGTERM, _handle_sig)
+        except (ValueError, OSError):
+            pass
+
+        info0 = session.get_info()
+        print(
+            f"[repodna watch] Monitoring {info0.canonical_root} "
+            f"(session={info0.session_id}, backend={info0.watcher_backend.value}, "
+            f"debounce={args.debounce_ms}ms) — press Ctrl+C to stop.",
+            file=sys.stderr,
+            flush=True,
+        )
+
+        # Replay initial session_started / buffered events so JSONL consumers never miss startup
+        replayed, _, _ = session.event_bus.get_replay_since("0")
+        last_seq = 0
+        emitted_count = 0
+        start_mono = time.monotonic()
+
+        def _emit(env: Any) -> None:
+            nonlocal emitted_count
+            emitted_count += 1
+            if args.format == "jsonl":
+                print(env.model_dump_json(), flush=True)
+                return
+
+            etype = env.event_type
+            p = env.payload
+            ts_short = env.timestamp.strftime("%H:%M:%S")
+            if etype == LiveEventType.ANALYSIS_COMPLETED:
+                print(
+                    f"[{ts_short}] VERIFIED ({p.get('analysis_mode_executed', 'auto')}, "
+                    f"{p.get('duration_ms', 0)} ms) | files={p.get('total_files', 0)} "
+                    f"(reused={p.get('reused_files', 0)}, reparsed={p.get('reparsed_files', 0)}) | "
+                    f"edges={p.get('total_edges', 0)} | cycles={p.get('cycle_count', 0)} | "
+                    f"health={p.get('health_score', 'N/A')} ({p.get('health_grade', 'N/A')})",
+                    flush=True,
+                )
+            elif etype == LiveEventType.ARCHITECTURE_DELTA:
+                if p.get("summary_text"):
+                    print(f"[{ts_short}] DELTA: {p['summary_text']}", flush=True)
+            elif etype == LiveEventType.ALERT_CREATED:
+                print(
+                    f"[{ts_short}] ALERT [{str(p.get('severity', 'warning')).upper()}] "
+                    f"{p.get('category', '')}: {p.get('title', '')} — {p.get('explanation', '')}",
+                    flush=True,
+                )
+            elif etype == LiveEventType.ALERT_RESOLVED:
+                print(
+                    f"[{ts_short}] RESOLVED {p.get('category', '')}: {p.get('title', '')}",
+                    flush=True,
+                )
+            elif etype == LiveEventType.ANALYSIS_SUPERSEDED:
+                print(
+                    f"[{ts_short}] SUPERSEDED: {p.get('reason', 'newer edits detected')} (re-converging)",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            elif etype == LiveEventType.ANALYSIS_FAILED:
+                print(
+                    f"[{ts_short}] ERROR: {p.get('message', 'analysis failed')}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+        try:
+            for env in replayed:
+                if env.sequence > last_seq:
+                    last_seq = env.sequence
+                    _emit(env)
+                    if args.max_events is not None and emitted_count >= args.max_events:
+                        stop_requested = True
+                        break
+
+            while not stop_requested:
+                if args.duration is not None and (time.monotonic() - start_mono) >= args.duration:
+                    break
+                if args.max_events is not None and emitted_count >= args.max_events:
+                    break
+                try:
+                    item = ev_queue.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                if item is None:
+                    break
+                if item.sequence <= last_seq:
+                    continue
+                last_seq = item.sequence
+                _emit(item)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            session.event_bus.unsubscribe_sync(sub_id)
+            session.stop(timeout=4.0)
+            try:
+                signal.signal(signal.SIGINT, prev_sigint)
+                if prev_sigterm is not None and hasattr(signal, "SIGTERM"):
+                    signal.signal(signal.SIGTERM, prev_sigterm)
+            except (ValueError, OSError):
+                pass
+            print(
+                f"[repodna watch] Stopped cleanly (session={session.session_id}).",
+                file=sys.stderr,
+                flush=True,
+            )
+        return 0
 
     return 1
 
