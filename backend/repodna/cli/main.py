@@ -1009,6 +1009,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     qual_p.add_argument("--format", choices=["table", "json", "sarif"], default="table")
     qual_p.add_argument("--no-cache", action="store_true", default=False)
     qual_p.add_argument("--fail-on-severity", choices=["critical", "warning", "info"], default=None)
+    qual_p.add_argument("-o", "--output", type=str, default=None, help="Optional output file path.")
 
     cc_p = sub.add_parser("complexity", help="Report per-symbol cyclomatic and nesting-weighted complexity.")
     cc_p.add_argument("target", nargs="?", default=".")
@@ -2034,23 +2035,30 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "quality":
             if args.format == "sarif":
-                print(json.dumps(export_quality_to_sarif(q_report), indent=2))
+                q_out = json.dumps(export_quality_to_sarif(q_report), indent=2)
             elif args.format == "json":
-                print(export_quality_to_json(q_report, deterministic=False))
+                q_out = export_quality_to_json(q_report, deterministic=False)
             else:
                 active = [f for f in q_report.findings if f.status == FindingStatus.ACTIVE]
-                print(
+                q_lines = [
                     f"RepoDNA Deep Code Intelligence — {q_report.repo_name} "
-                    f"(ruleset={q_report.ruleset_fingerprint}, cache_hit={q_report.cache_hit}, {q_report.duration_ms} ms)"
-                )
-                print(
+                    f"(ruleset={q_report.ruleset_fingerprint}, cache_hit={q_report.cache_hit}, {q_report.duration_ms} ms)",
                     f"  Findings: {len(active)} active | Complexity symbols: {len(q_report.complexity_metrics)} | "
                     f"Clone groups: {q_report.duplicates.total_clone_groups} | "
                     f"Unused candidates: {len(q_report.unused_candidates)} | "
-                    f"Security signals: {len(q_report.security_signals)}"
-                )
+                    f"Security signals: {len(q_report.security_signals)}",
+                ]
                 for f in active[:25]:
-                    print(f"  [{f.severity.value.upper():8s}] {f.rule_id} {f.file_path}:{f.line_start} — {f.explanation}")
+                    q_lines.append(f"  [{f.severity.value.upper():8s}] {f.rule_id} {f.file_path}:{f.line_start} — {f.explanation}")
+                q_out = "\n".join(q_lines)
+
+            if getattr(args, "output", None):
+                out_p = Path(args.output).resolve()
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(q_out, encoding="utf-8")
+                print(f"Quality report written to {out_p}")
+            else:
+                print(q_out)
 
             fail_sev = getattr(args, "fail_on_severity", None)
             if fail_sev:
