@@ -3,10 +3,12 @@
 from repodna.performance.cache import (
     DEFAULT_QUOTA_BYTES,
     PersistentPerformanceCache,
+    classify_sqlite_error,
     get_performance_cache,
 )
 from repodna.performance.identity import (
     CACHE_SCHEMA_VERSION,
+    collect_workspace_config_hashes,
     compute_brain_artifact_key,
     compute_content_sha256,
     compute_file_artifact_key,
@@ -63,6 +65,8 @@ __all__ = [
     "SnapshotDelta",
     "SnapshotManifest",
     "WorkspaceCacheSummary",
+    "classify_sqlite_error",
+    "collect_workspace_config_hashes",
     "compute_affected_closure",
     "compute_brain_artifact_key",
     "compute_content_sha256",

@@ -24,6 +24,7 @@ from repodna.parsers.treesitter_parser import get_parser_engine_summary
 from repodna.performance.cache import PersistentPerformanceCache, get_performance_cache
 from repodna.performance.identity import (
     CACHE_SCHEMA_VERSION,
+    collect_workspace_config_hashes,
     compute_file_artifact_key,
     compute_limits_fingerprint,
     compute_manifest_snapshot_identity,
@@ -162,16 +163,29 @@ class ScanTimeoutError(TimeoutError):
     """Raised when a scan exceeds its configured timeout_seconds."""
 
 
-def _fast_git_head_sha(root_path: Path) -> str | None:
-    """Fast read-only Git HEAD SHA check for content-verified snapshot identity."""
+def _fast_git_state(root_path: Path) -> tuple[str | None, str]:
+    """
+    Single read-only Git check capturing HEAD commit SHA, active branch name, and dirty
+    porcelain status via `git --no-optional-locks status --porcelain=v2 --branch`.
+
+    Returns (head_commit_sha_or_none, deterministic_git_state_fingerprint).
+    Guarantees warm snapshot invalidation on:
+    - New commits (including empty commits or commits touching ignored files)
+    - Branch switches even when both branches point to the identical commit SHA
+    - Detached HEAD transitions
+    - Working-tree dirty / staged / untracked status changes
+    """
     if not (root_path / ".git").exists():
-        return None
+        return None, "nogit"
+
+    import hashlib
+
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_OPTIONAL_LOCKS"] = "0"
     try:
         proc = subprocess.run(
-            ["git", "--no-optional-locks", "-C", str(root_path), "rev-parse", "HEAD"],
+            ["git", "--no-optional-locks", "-C", str(root_path), "status", "--porcelain=v2", "--branch"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -180,12 +194,24 @@ def _fast_git_head_sha(root_path: Path) -> str | None:
             check=False,
         )
         if proc.returncode == 0:
-            cand = proc.stdout.strip()
-            if len(cand) == 40 and all(c in "0123456789abcdefABCDEF" for c in cand):
-                return cand.lower()
+            head_sha: str | None = None
+            branch_head = ""
+            status_lines: list[str] = []
+            for raw_line in proc.stdout.splitlines():
+                if raw_line.startswith("# branch.oid "):
+                    cand = raw_line[len("# branch.oid ") :].strip()
+                    if len(cand) == 40 and all(c in "0123456789abcdefABCDEF" for c in cand):
+                        head_sha = cand.lower()
+                elif raw_line.startswith("# branch.head "):
+                    branch_head = raw_line[len("# branch.head ") :].strip()
+                elif not raw_line.startswith("#"):
+                    status_lines.append(raw_line)
+            digest_src = f"oid={head_sha or 'unborn'}|head={branch_head}|" + "\n".join(status_lines)
+            state_fp = hashlib.sha256(digest_src.encode("utf-8")).hexdigest()[:20]
+            return head_sha, state_fp
     except Exception:
         pass
-    return None
+    return None, "git_err"
 
 
 def _artifact_to_parsed_data(art: CachedFileArtifact) -> ParsedFileData:
@@ -572,20 +598,28 @@ def _analyze_directory_internal(
     t_plan_start = time.perf_counter()
     parser_fp = get_parser_and_grammar_fingerprint()
     limits_fp = compute_limits_fingerprint(limits)
-    resolver_fp = compute_resolver_config_fingerprint(tsconfig_aliases, go_modules)
+    workspace_config_hashes = collect_workspace_config_hashes(root_path)
+    resolver_fp = compute_resolver_config_fingerprint(
+        tsconfig_aliases,
+        go_modules,
+        workspace_config_hashes=workspace_config_hashes,
+    )
     repo_identity = compute_repo_identity(root_path, source_type.value, target_display)
-    git_head_sha = _fast_git_head_sha(root_path)
+    git_head_sha, git_state_fp = _fast_git_state(root_path)
     snapshot_identity = compute_manifest_snapshot_identity(
         repo_identity=repo_identity,
         git_commit_sha=git_head_sha,
         file_fingerprints=file_fingerprints,
         limits_fp=limits_fp,
+        resolver_fp=resolver_fp,
+        git_state_fp=git_state_fp,
     )
     snapshot_cache_key = compute_snapshot_cache_key(
         repo_identity=repo_identity,
         snapshot_identity=snapshot_identity,
         limits_fp=limits_fp,
         parser_fp=parser_fp,
+        resolver_fp=resolver_fp,
     )
 
     exact_manifest: SnapshotManifest | None = None
@@ -608,6 +642,7 @@ def _analyze_directory_internal(
         current_files=file_fingerprints,
         limits_fp=limits_fp,
         prior_cache_corrupted=exact_corrupted or prior_corrupted,
+        resolver_fp=resolver_fp,
     )
     phase_timings_ms["plan_and_lookup"] = round((time.perf_counter() - t_plan_start) * 1000.0, 2)
 

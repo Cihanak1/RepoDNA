@@ -67,7 +67,7 @@ class FileFingerprint(BaseModel):
 class CachedFileArtifact(BaseModel):
     """Content-addressable Layer-1 file parse artifact (independent of Git revision)."""
 
-    schema_version: int = 1
+    schema_version: int = 2
     content_sha256: str
     language: str
     support_level: LanguageSupportLevel
@@ -84,7 +84,7 @@ class CachedFileArtifact(BaseModel):
 class CachedBrainFileArtifact(BaseModel):
     """Content-addressable Layer-1 deep symbol/reference extraction artifact."""
 
-    schema_version: int = 1
+    schema_version: int = 2
     content_sha256: str
     file_path: str
     symbols: list[dict[str, Any]] = Field(default_factory=list)
@@ -95,7 +95,7 @@ class CachedBrainFileArtifact(BaseModel):
 class SnapshotManifest(BaseModel):
     """Immutable inventory of a repository snapshot for incremental delta calculation."""
 
-    schema_version: int = 1
+    schema_version: int = 2
     repo_identity: str
     snapshot_identity: str
     git_commit_sha: str | None = None

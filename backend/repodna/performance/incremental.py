@@ -207,6 +207,7 @@ def decide_execution_plan(
     current_files: dict[str, FileFingerprint],
     limits_fp: str,
     prior_cache_corrupted: bool = False,
+    resolver_fp: str = "",
 ) -> ExecutionPlan:
     """
     Choose between warm_snapshot, incremental, and full analysis with explicit,
@@ -277,12 +278,19 @@ def decide_execution_plan(
 
     delta = compute_snapshot_delta(previous_manifest, current_files)
 
-    if delta.resolver_config_changed:
+    resolver_fp_changed = bool(resolver_fp) and (
+        previous_manifest.resolver_config_fingerprint != resolver_fp
+    )
+    if delta.resolver_config_changed or resolver_fp_changed:
         return ExecutionPlan(
             mode_requested=mode_requested,
             mode_executed="full",
             fallback_reason=FallbackReason.RESOLVER_CONFIG_CHANGED,
-            fallback_detail="Resolver configuration file (e.g. tsconfig.json, go.mod, pyproject.toml, architecture.yml) changed; recomputing full graph.",
+            fallback_detail=(
+                "Resolver, ignore, or workspace configuration changed "
+                "(e.g. tsconfig.json, jsconfig.json, go.mod, pyproject.toml, .gitignore, architecture.yml); "
+                "recomputing full graph."
+            ),
             delta=delta,
             reuse_file_cache=True,
         )

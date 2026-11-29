@@ -14,9 +14,9 @@ from repodna import __version__
 from repodna.performance.models import FileFingerprint
 from repodna.schemas.models import ScanLimits
 
-CACHE_SCHEMA_VERSION = 1
+CACHE_SCHEMA_VERSION = 2
 
-# Files whose modification invalidates repository-wide import resolution configuration
+# Files whose modification invalidates repository-wide import resolution or governance configuration
 RESOLVER_CONFIG_FILENAMES = frozenset(
     {
         "tsconfig.json",
@@ -25,10 +25,34 @@ RESOLVER_CONFIG_FILENAMES = frozenset(
         "go.mod",
         "cargo.toml",
         "pyproject.toml",
+        "package.json",
         "architecture.yml",
         "architecture.yaml",
+        ".gitignore",
+        ".repodnaignore",
+        ".mailmap",
     }
 )
+
+# Relative paths explicitly hashed for snapshot freshness even if skipped by dot-dir discovery or max_files truncation
+WORKSPACE_CONFIG_RELATIVE_PATHS: tuple[str, ...] = (
+    "tsconfig.json",
+    "jsconfig.json",
+    "tsconfig.base.json",
+    "go.mod",
+    "pyproject.toml",
+    "Cargo.toml",
+    "package.json",
+    ".gitignore",
+    ".repodnaignore",
+    ".mailmap",
+    "architecture.yml",
+    "architecture.yaml",
+    ".repodna/architecture.yml",
+    ".repodna/architecture.yaml",
+)
+
+_MAX_CONFIG_HASH_BYTES = 512 * 1024  # 512 KB cap for sidecar config hashing
 
 _CACHED_PARSER_FP: str | None = None
 
@@ -162,19 +186,60 @@ def compute_limits_fingerprint(limits: ScanLimits) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
+def collect_workspace_config_hashes(root_path: Path) -> dict[str, str]:
+    """
+    Safely hash semantic workspace configuration files outside normal source discovery
+    (dot-directories like .repodna/architecture.yml, ignore files, .mailmap, and root
+    resolver configs that might be truncated under low max_files limits).
+
+    Never follows symlinks and enforces a 512 KB read cap per file.
+    """
+    resolved_root = root_path.resolve()
+    hashes: dict[str, str] = {}
+    for rel in WORKSPACE_CONFIG_RELATIVE_PATHS:
+        candidate = resolved_root / rel
+        try:
+            if candidate.is_symlink() or not candidate.is_file():
+                continue
+            # Ensure resolved path stays strictly inside repository root (blocks NTFS junctions/escapes)
+            try:
+                candidate.resolve().relative_to(resolved_root)
+            except ValueError:
+                continue
+            st = candidate.stat(follow_symlinks=False)
+            if st.st_size > _MAX_CONFIG_HASH_BYTES:
+                hashes[rel] = f"oversized:{st.st_size}"
+                continue
+            hashes[rel] = compute_content_sha256(candidate.read_bytes())
+        except OSError:
+            continue
+    return hashes
+
+
 def compute_resolver_config_fingerprint(
     tsconfig_aliases: dict[str, list[str]],
     go_modules: dict[str, str],
+    workspace_config_hashes: dict[str, str] | None = None,
 ) -> str:
-    """Deterministic fingerprint of repository-level import resolver configuration."""
-    normalized_ts = {k: sorted(v) for k, v in sorted(tsconfig_aliases.items())}
-    normalized_go = dict(sorted(go_modules.items()))
+    """
+    Deterministic fingerprint of repository-level import resolver & semantic workspace configuration.
+
+    CRITICAL: Preserves exact target priority order in `tsconfig_aliases[key]` because TypeScript
+    `compilerOptions.paths` resolution is order-sensitive (first matching target wins).
+    """
+    # Preserve list order for each alias key (semantic resolution priority)
+    ordered_ts = [[k, list(v)] for k, v in sorted(tsconfig_aliases.items())]
+    ordered_go = [[k, v] for k, v in sorted(go_modules.items())]
+    ordered_cfg = [[k, v] for k, v in sorted((workspace_config_hashes or {}).items())]
     payload = json.dumps(
-        {"tsconfig_aliases": normalized_ts, "go_modules": normalized_go},
-        sort_keys=True,
+        {
+            "tsconfig_aliases": ordered_ts,
+            "go_modules": ordered_go,
+            "workspace_configs": ordered_cfg,
+        },
         separators=(",", ":"),
     )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
 
 def compute_file_artifact_key(
@@ -220,17 +285,25 @@ def compute_manifest_snapshot_identity(
     git_commit_sha: str | None,
     file_fingerprints: dict[str, FileFingerprint],
     limits_fp: str,
+    resolver_fp: str = "",
+    git_state_fp: str = "",
 ) -> str:
     """
     Exact content-verified snapshot identity.
-    Never trusts mtime or size alone: hashes every discovered file's (rel_path, content_sha256, size_bytes).
+    Never trusts mtime or size alone: hashes every discovered file's (rel_path, content_sha256, size_bytes)
+    along with resolver_fp (ordered aliases + hidden/root semantic configs) and git_state_fp
+    (branch ref, HEAD OID, dirty porcelain status).
     Guarantees distinct identities for:
-    - Same commit SHA with different dirty working tree
+    - Same commit SHA with different dirty working tree or different branch name
     - Same-size or same-mtime edits
+    - Resolver alias priority reordering or hidden config (.repodna/architecture.yml, .gitignore) edits
     - Branch switches, file additions, deletions, and renames
     """
     hasher = hashlib.sha256()
-    hasher.update(f"snap:v{CACHE_SCHEMA_VERSION}|{repo_identity}|{git_commit_sha or 'nogit'}|{limits_fp}\n".encode())
+    hasher.update(
+        f"snap:v{CACHE_SCHEMA_VERSION}|{repo_identity}|{git_commit_sha or 'nogit'}|"
+        f"{limits_fp}|{resolver_fp}|{git_state_fp}\n".encode()
+    )
     for rel_path in sorted(file_fingerprints.keys()):
         fp = file_fingerprints[rel_path]
         hasher.update(f"{rel_path}|{fp.content_sha256}|{fp.size_bytes}\n".encode())
@@ -244,10 +317,14 @@ def compute_snapshot_cache_key(
     snapshot_identity: str,
     limits_fp: str,
     parser_fp: str | None = None,
+    resolver_fp: str = "",
 ) -> str:
     """Primary key for Layer-2 repository snapshot cache lookups."""
     fp = parser_fp or get_parser_and_grammar_fingerprint()
-    raw = f"rsnap:v{CACHE_SCHEMA_VERSION}|{fp}|{repo_identity}|{snapshot_identity}|{limits_fp}"
+    raw = (
+        f"rsnap:v{CACHE_SCHEMA_VERSION}|{fp}|{repo_identity}|"
+        f"{snapshot_identity}|{limits_fp}|{resolver_fp}"
+    )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 

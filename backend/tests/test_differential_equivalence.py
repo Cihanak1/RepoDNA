@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import os
 import random
+import sqlite3
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,11 @@ import pytest
 
 from repodna.brain.indexer import SymbolIndexer
 from repodna.core.analyzer import run_repository_analysis
+from repodna.performance.cache import PersistentPerformanceCache
+from repodna.performance.identity import (
+    CACHE_SCHEMA_VERSION,
+    compute_resolver_config_fingerprint,
+)
 from repodna.schemas.models import AnalysisResult, ScanRequest, SourceType
 
 
@@ -340,3 +347,149 @@ def test_typescript_differential_mutation_equivalence(
     assert fallback_res.performance is not None
     assert fallback_res.performance.analysis_mode_executed == "full"
     assert fallback_res.performance.fallback_reason == "resolver_config_changed"
+
+
+def test_resolver_alias_priority_reordering_invalidates_snapshot_and_updates_edges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Swapping compilerOptions.paths target priority order MUST change resolver_fp and graph edges."""
+    fp_ab = compute_resolver_config_fingerprint({"@shared": ["src/a", "src/b"]}, {})
+    fp_ba = compute_resolver_config_fingerprint({"@shared": ["src/b", "src/a"]}, {})
+    assert fp_ab != fp_ba, "Alias target priority ordering is semantically meaningful and must not be sorted away"
+
+    monkeypatch.setenv("REPODNA_CACHE_DIR", str(tmp_path / "alias_cache"))
+    repo = tmp_path / "alias_repo"
+    (repo / "src" / "a").mkdir(parents=True)
+    (repo / "src" / "b").mkdir(parents=True)
+    (repo / "src" / "a" / "util.ts").write_text("export const origin = 'a';\n", encoding="utf-8")
+    (repo / "src" / "b" / "util.ts").write_text("export const origin = 'b';\n", encoding="utf-8")
+    (repo / "src" / "index.ts").write_text("import { origin } from '@shared/util';\nexport const x = origin;\n", encoding="utf-8")
+
+    (repo / "tsconfig.json").write_text(
+        '{"compilerOptions": {"baseUrl": ".", "paths": {"@shared/*": ["src/a/*", "src/b/*"]}}}\n',
+        encoding="utf-8",
+    )
+
+    first = _assert_equivalent(repo, 101, "alias_order_ab")
+    assert any(e.source == "src/index.ts" and e.target == "src/a/util.ts" for e in first.edges)
+
+    # Confirm warm hit when unchanged
+    warm = _assert_equivalent(repo, 101, "alias_order_ab_warm")
+    assert warm.performance is not None
+    assert warm.performance.analysis_mode_executed == "warm_snapshot"
+
+    # Swap alias priority order -> src/b/* now takes precedence over src/a/*
+    (repo / "tsconfig.json").write_text(
+        '{"compilerOptions": {"baseUrl": ".", "paths": {"@shared/*": ["src/b/*", "src/a/*"]}}}\n',
+        encoding="utf-8",
+    )
+    reordered = _assert_equivalent(repo, 101, "alias_order_ba")
+    assert reordered.performance is not None
+    assert reordered.performance.analysis_mode_executed == "full"
+    assert reordered.performance.fallback_reason == "resolver_config_changed"
+    assert any(e.source == "src/index.ts" and e.target == "src/b/util.ts" for e in reordered.edges)
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "initial_content", "updated_content"),
+    [
+        (".repodna/architecture.yml", "version: 1\nrules: []\n", "version: 1\nrules:\n  - id: r1\n"),
+        (".gitignore", "*.log\n", "*.log\n*.tmp\n"),
+        (".repodnaignore", "generated/\n", "generated/\nlegacy/\n"),
+        (".mailmap", "Alice <a@example.com>\n", "Alice <a@example.com> <old@example.com>\n"),
+        ("jsconfig.json", '{"compilerOptions": {"baseUrl": "."}}\n', '{"compilerOptions": {"baseUrl": "src"}}\n'),
+        ("go.mod", "module example.com/v1\n\ngo 1.22\n", "module example.com/v2\n\ngo 1.22\n"),
+        ("pyproject.toml", '[project]\nname = "a"\n', '[project]\nname = "b"\n'),
+    ],
+)
+def test_non_discovered_and_workspace_configs_invalidate_warm_snapshots(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rel_path: str,
+    initial_content: str,
+    updated_content: str,
+) -> None:
+    """Editing hidden or semantic workspace config files MUST invalidate warm snapshot hits."""
+    monkeypatch.setenv("REPODNA_CACHE_DIR", str(tmp_path / "cfg_cache"))
+    repo = tmp_path / "cfg_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "app.py").write_text("def run() -> int:\n    return 1\n", encoding="utf-8")
+
+    cfg_file = repo / rel_path
+    cfg_file.parent.mkdir(parents=True, exist_ok=True)
+    cfg_file.write_text(initial_content, encoding="utf-8")
+
+    _assert_equivalent(repo, 202, f"cfg_cold_{rel_path}")
+    warm = _assert_equivalent(repo, 202, f"cfg_warm_{rel_path}")
+    assert warm.performance is not None
+    assert warm.performance.analysis_mode_executed == "warm_snapshot"
+
+    # Mutate ONLY the configuration file (no source file touched!)
+    cfg_file.write_text(updated_content, encoding="utf-8")
+    after_cfg = _assert_equivalent(repo, 202, f"cfg_changed_{rel_path}")
+    assert after_cfg.performance is not None
+    assert after_cfg.performance.analysis_mode_executed == "full"
+    assert after_cfg.performance.fallback_reason == "resolver_config_changed"
+
+
+def test_git_metadata_branch_switch_and_dirty_state_invalidate_warm_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same-SHA branch switch and Git dirty-state change MUST invalidate warm snapshots."""
+    monkeypatch.setenv("REPODNA_CACHE_DIR", str(tmp_path / "git_cache"))
+    repo = tmp_path / "git_repo"
+    repo.mkdir()
+    (repo / "main.py").write_text("def hello() -> str:\n    return 'hi'\n", encoding="utf-8")
+
+    def _git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    _git("init", "-b", "main")
+    _git("config", "user.email", "test@example.com")
+    _git("config", "user.name", "Test User")
+    _git("add", "main.py")
+    _git("commit", "-m", "initial commit")
+
+    first = _assert_equivalent(repo, 303, "git_initial")
+    assert first.git_insights.is_git_repo is True
+    assert first.git_insights.default_branch == "main"
+    assert first.git_insights.is_dirty is False
+
+    warm = _assert_equivalent(repo, 303, "git_warm")
+    assert warm.performance is not None
+    assert warm.performance.analysis_mode_executed == "warm_snapshot"
+
+    # 1. Switch to a new branch pointing to the EXACT SAME commit SHA
+    _git("checkout", "-b", "feat/same-sha")
+    after_branch = _assert_equivalent(repo, 303, "git_same_sha_branch_switch")
+    assert after_branch.performance is not None
+    assert after_branch.performance.analysis_mode_executed != "warm_snapshot"
+    assert after_branch.git_insights.default_branch == "feat/same-sha"
+
+    # 2. Dirty working tree with a new untracked file in an ignored dot-file -> git status changes!
+    (repo / ".untracked_note").write_text("dirty\n", encoding="utf-8")
+    after_dirty = _assert_equivalent(repo, 303, "git_dirty_state_change")
+    assert after_dirty.performance is not None
+    assert after_dirty.performance.analysis_mode_executed != "warm_snapshot"
+    assert after_dirty.git_insights.is_dirty is True
+
+
+def test_cache_schema_v1_migrates_cleanly_to_current_version(tmp_path: Path) -> None:
+    """A pre-existing v1 cache DB safely invalidates obsolete entries when opened on v2."""
+    cache_dir = tmp_path / "migrate_cache"
+    cache = PersistentPerformanceCache(cache_dir=cache_dir)
+    # Downgrade schema_version to 1 to simulate pre-upgrade cache DB
+    conn = sqlite3.connect(str(cache.db_path))
+    conn.execute("UPDATE cache_meta SET value = '1' WHERE key = 'schema_version';")
+    conn.commit()
+    conn.close()
+
+    upgraded = PersistentPerformanceCache(cache_dir=cache_dir)
+    assert upgraded.get_stats().schema_version == CACHE_SCHEMA_VERSION
+    assert CACHE_SCHEMA_VERSION == 2
+    assert upgraded.corrupted_entries_recovered == 0
