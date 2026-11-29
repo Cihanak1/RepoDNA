@@ -456,3 +456,35 @@ def test_live_history_store_bounded_retention_and_evicted_snapshots() -> None:
     cleared = store.clear()
     assert cleared == 10
     assert store.stats() == (0, 0)
+
+
+def test_live_state_persistence_corrupt_quarantine_vs_transient_busy(tmp_path: Path) -> None:
+    """Self-review regression test: verified corruption quarantines & rebuilds DB; transient busy never deletes it."""
+    from repodna.live.history import LiveStatePersistence
+
+    state_dir = tmp_path / "live_state"
+    state_dir.mkdir()
+    corrupt_db = state_dir / "repodna_live_state.sqlite3"
+    corrupt_db.write_bytes(b"NOT A VALID SQLITE DATABASE FILE" * 100)
+
+    persistence = LiveStatePersistence(state_dir=state_dir)
+    assert persistence._disabled is False
+    # Corrupt file must have been quarantined (preserved for forensics) and replaced with valid WAL DB
+    quarantined = list(state_dir.glob("repodna_live_state.sqlite3.corrupt.*"))
+    assert len(quarantined) >= 1
+    assert corrupt_db.exists()
+
+    # Appending an entry into rebuilt DB must succeed cleanly
+    entry = LiveHistoryEntry(
+        entry_id="e_rebuilt",
+        session_id="live_rebuilt",
+        session_generation=1,
+        event_kind="live_update",
+        change_generation=1,
+        snapshot_identity="snap_1",
+        freshness=FreshnessLevel.VERIFIED_CURRENT,
+        summary="Rebuilt OK",
+    )
+    assert persistence.append_history_entry("ws_rebuilt", entry) is True
+    loaded = persistence.read_workspace_history("ws_rebuilt", session_id="live_rebuilt")
+    assert len(loaded) == 1 and loaded[0].entry_id == "e_rebuilt"

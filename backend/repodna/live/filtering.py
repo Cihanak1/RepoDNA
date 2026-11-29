@@ -242,12 +242,13 @@ class LivePathFilter:
                 candidate = self.root_resolved / candidate
 
             # Check every existing ancestor from candidate up to root for symlink/junction escape
+            is_junction_fn = getattr(os.path, "isjunction", None)
             check_p = candidate
             while True:
                 if check_p == self.root_resolved:
                     break
-                if os.path.islink(check_p):
-                    return PathClassification(accepted=False, reason="symlink_blocked")
+                if os.path.islink(check_p) or (is_junction_fn is not None and is_junction_fn(check_p)):
+                    return PathClassification(accepted=False, reason="symlink_or_junction_blocked")
                 if check_p.exists() and not is_safe_subpath(self.root_resolved, check_p):
                     return PathClassification(accepted=False, reason="boundary_escape_blocked")
                 parent = check_p.parent

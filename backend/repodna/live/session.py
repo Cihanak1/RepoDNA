@@ -153,6 +153,7 @@ class LiveSession:
         self._pending_reconcile_reason: str | None = "initial_startup"
         self._last_reconcile_mono = 0.0
         self._last_reconcile_at: datetime | None = None
+        self._last_heartbeat_mono = time.monotonic()
 
         self._last_verified_result: AnalysisResult | None = None
         self._last_verified_snapshot_identity: str | None = None
@@ -578,14 +579,30 @@ class LiveSession:
 
                 with self._lock:
                     if self._state in (
-                        LiveSessionState.PAUSED,
                         LiveSessionState.STOPPING,
                         LiveSessionState.STOPPED,
                         LiveSessionState.FAILED,
                     ):
                         continue
+                    if self._state == LiveSessionState.PAUSED:
+                        # Refresh cross-process WAL heartbeat every 30s while paused so MCP never
+                        # falsely reports an alive paused session as dead/stopped.
+                        now_hb = time.monotonic()
+                        need_hb = (now_hb - self._last_heartbeat_mono) >= 30.0
+                        if need_hb:
+                            self._last_heartbeat_mono = now_hb
+                        if need_hb:
+                            pass
+                        else:
+                            continue
+                if self._state == LiveSessionState.PAUSED:
+                    self._persist_state()
+                    continue
 
                 now = time.monotonic()
+                if (now - self._last_heartbeat_mono) >= 30.0:
+                    self._last_heartbeat_mono = now
+                    self._persist_state()
                 batch = self._coordinator.flush(now=now, force=False)
                 reconcile_reason: str | None = None
 
@@ -853,16 +870,15 @@ class LiveSession:
             )
 
             with self._lock:
-                self._analysis_in_progress = False
-                self._last_analysis_phase = "idle"
-                self._current_analysis_progress_pct = 100.0
-
                 # Reject if stopped, paused, or session generation changed
                 if (
                     self._stop_event.is_set()
                     or self._state != LiveSessionState.ANALYZING
                     or self.session_generation != start_session_gen
                 ):
+                    self._analysis_in_progress = False
+                    self._last_analysis_phase = "idle"
+                    self._current_analysis_progress_pct = 100.0
                     self._total_analyses_superseded += 1
                     self._event_bus.publish(
                         LiveEventType.ANALYSIS_SUPERSEDED,
@@ -882,6 +898,9 @@ class LiveSession:
                     or self._coordinator.has_pending()
                     or self._pending_reconcile_reason is not None
                 ):
+                    self._analysis_in_progress = False
+                    self._last_analysis_phase = "idle"
+                    self._current_analysis_progress_pct = 100.0
                     self._total_analyses_superseded += 1
                     self._event_bus.publish(
                         LiveEventType.ANALYSIS_SUPERSEDED,
@@ -935,6 +954,9 @@ class LiveSession:
 
             # Step 5: Atomic publication under lock (re-check generation one final time!)
             with self._lock:
+                self._analysis_in_progress = False
+                self._last_analysis_phase = "idle"
+                self._current_analysis_progress_pct = 100.0
                 if (
                     self._stop_event.is_set()
                     or self._state != LiveSessionState.ANALYZING

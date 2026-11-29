@@ -145,67 +145,102 @@ class LiveStatePersistence:
             finally:
                 conn.close()
 
+    def _quarantine_corrupt_db(self) -> bool:
+        """Safely quarantine a genuinely corrupted live state SQLite file under an exclusive lock."""
+        try:
+            with _cross_process_rw_lock(self.lock_path, exclusive=True, timeout_s=2.0) as acquired:
+                if not acquired:
+                    return False
+                ts = int(time.time())
+                for suffix in ("", "-wal", "-shm"):
+                    p = Path(f"{self.db_path}{suffix}")
+                    if p.exists():
+                        quarantined = Path(f"{self.db_path}.corrupt.{ts}{suffix}")
+                        try:
+                            p.replace(quarantined)
+                        except OSError:
+                            p.unlink(missing_ok=True)
+            return True
+        except OSError:
+            return False
+
+    def _create_schema(self, conn: sqlite3.Connection) -> None:
+        conn.execute("BEGIN IMMEDIATE;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS live_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO live_meta (key, value) VALUES ('schema_version', ?);",
+            (str(LIVE_STATE_SCHEMA_VERSION),),
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS live_sessions (
+                session_id TEXT PRIMARY KEY,
+                workspace_identity TEXT NOT NULL,
+                canonical_root TEXT NOT NULL,
+                owner_pid INTEGER NOT NULL,
+                state TEXT NOT NULL,
+                freshness TEXT NOT NULL,
+                session_json TEXT NOT NULL,
+                alerts_json TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_live_sessions_workspace ON live_sessions (workspace_identity, updated_at DESC);"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS live_history (
+                entry_id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                workspace_identity TEXT NOT NULL,
+                timestamp_epoch REAL NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                entry_json TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_live_history_session ON live_history (session_id, timestamp_epoch DESC);"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_live_history_workspace ON live_history (workspace_identity, timestamp_epoch DESC);"
+        )
+        conn.execute("COMMIT;")
+
     def _ensure_initialized(self) -> None:
         with self._lock:
             try:
                 self.state_dir.mkdir(parents=True, exist_ok=True)
                 _restrict_permissions(self.state_dir, is_dir=True)
                 with self._coordinated_conn() as conn:
-                    conn.execute("BEGIN IMMEDIATE;")
-                    conn.execute(
-                        """
-                        CREATE TABLE IF NOT EXISTS live_meta (
-                            key TEXT PRIMARY KEY,
-                            value TEXT NOT NULL
-                        );
-                        """
-                    )
-                    conn.execute(
-                        "INSERT OR REPLACE INTO live_meta (key, value) VALUES ('schema_version', ?);",
-                        (str(LIVE_STATE_SCHEMA_VERSION),),
-                    )
-                    conn.execute(
-                        """
-                        CREATE TABLE IF NOT EXISTS live_sessions (
-                            session_id TEXT PRIMARY KEY,
-                            workspace_identity TEXT NOT NULL,
-                            canonical_root TEXT NOT NULL,
-                            owner_pid INTEGER NOT NULL,
-                            state TEXT NOT NULL,
-                            freshness TEXT NOT NULL,
-                            session_json TEXT NOT NULL,
-                            alerts_json TEXT NOT NULL,
-                            updated_at REAL NOT NULL
-                        );
-                        """
-                    )
-                    conn.execute(
-                        "CREATE INDEX IF NOT EXISTS idx_live_sessions_workspace ON live_sessions (workspace_identity, updated_at DESC);"
-                    )
-                    conn.execute(
-                        """
-                        CREATE TABLE IF NOT EXISTS live_history (
-                            entry_id TEXT PRIMARY KEY,
-                            session_id TEXT NOT NULL,
-                            workspace_identity TEXT NOT NULL,
-                            timestamp_epoch REAL NOT NULL,
-                            size_bytes INTEGER NOT NULL,
-                            entry_json TEXT NOT NULL
-                        );
-                        """
-                    )
-                    conn.execute(
-                        "CREATE INDEX IF NOT EXISTS idx_live_history_session ON live_history (session_id, timestamp_epoch DESC);"
-                    )
-                    conn.execute(
-                        "CREATE INDEX IF NOT EXISTS idx_live_history_workspace ON live_history (workspace_identity, timestamp_epoch DESC);"
-                    )
-                    conn.execute("COMMIT;")
+                    self._create_schema(conn)
                     _restrict_permissions(self.db_path, is_dir=False)
             except sqlite3.Error as exc:
                 kind = classify_sqlite_error(exc)
-                logger.warning("Live state SQLite initialization degraded (%s): %s", kind, exc)
-                if kind == "operational":
+                logger.warning("Live state SQLite initialization issue (%s): %s", kind, exc)
+                if kind == "corrupt":
+                    if self._quarantine_corrupt_db():
+                        try:
+                            with self._coordinated_conn() as conn:
+                                self._create_schema(conn)
+                                _restrict_permissions(self.db_path, is_dir=False)
+                            return
+                        except Exception as rebuild_exc:
+                            logger.warning("Live state SQLite rebuild failed: %s", rebuild_exc)
+                    self._disabled = True
+                elif kind == "transient":
+                    # Transient contention — do NOT permanently disable persistence or delete DB
+                    return
+                else:
                     self._disabled = True
             except OSError as exc:
                 logger.warning("Live state persistence disabled due to OS error: %s", exc)
