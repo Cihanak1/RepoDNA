@@ -31,6 +31,10 @@ dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
 .module-node[data-selected=true] { border-color:var(--brand-accent); box-shadow:0 0 0 2px var(--brand-accent); }
 .module-node[data-cycle=true] { border-left-color:var(--danger); }
 .module-node[data-package=true] { border-style:dashed; border-left-width:5px; }
+.module-node[data-live-changed=true] { border-color:var(--success); border-left-color:var(--success); }
+@media (prefers-reduced-motion: no-preference) {
+  .module-node[data-live-changed=true] { transition: border-color 180ms ease; }
+}
 .module-node small { display:block; font-size:11px; color:var(--text-secondary); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .module-node strong { display:block; font:600 14px var(--font-mono); margin:6px 0 10px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .node-meta { display:flex; justify-content:space-between; font-size:11px; color:var(--text-secondary); }
@@ -84,7 +88,7 @@ dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
  .workspace-panels[data-mobile=inspector] > .graph-workspace,.workspace-panels[data-mobile=inspector] > aside:first-child { display:none; }
  .workspace-panels[data-mobile=files] > aside:first-child,.workspace-panels[data-mobile=inspector] > aside:last-child { display:flex; }
  .summary-strip > :nth-child(3),.summary-strip > :nth-child(5) { display:none; }
- .app-header nav { flex:1; }
+ .app-header nav { flex:1 1 100%; width:100%; }
  .launchpad-options { grid-template-columns:1fr; }
  .launchpad-options article,.launchpad-options article:first-child { padding:16px 0; border:0; border-bottom:1px solid var(--border-subtle); }
 }

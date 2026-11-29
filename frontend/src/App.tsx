@@ -1,16 +1,28 @@
-import React, { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
 } from 'lucide-react';
 import {
+  acknowledgeLiveAlert,
   ApiError,
   cancelScanJob,
+  clearLiveHistory,
+  createLiveSession,
   fetchBackendHealth,
   fetchJobProgress,
   fetchJobResultWithRetry,
+  fetchLiveAlerts,
+  fetchLiveHistory,
+  fetchLiveSession,
+  fetchLiveSessionSnapshot,
   getExportUrl,
+  getLiveEventsUrl,
+  pauseLiveSession,
+  reconcileLiveSession,
+  resumeLiveSession,
   startAsyncScanJob,
+  stopLiveSession,
 } from './api/client';
 import { CommandPaletteDialog } from './components/CommandPaletteDialog';
 import { ContractInspector } from './components/ContractInspector';
@@ -21,6 +33,7 @@ import { HeaderBar } from './components/HeaderBar';
 import { InspectorPanel } from './components/InspectorPanel';
 import { IntelligenceWorkstation } from './components/IntelligenceWorkstation';
 import { Launchpad } from './components/Launchpad';
+import { LiveWorkstationView } from './components/LiveWorkstationView';
 import { OnboardingTour } from './components/OnboardingTour';
 import { PanelResizer } from './components/PanelResizer';
 import { PassportViewer } from './components/PassportViewer';
@@ -28,6 +41,14 @@ import { RefactoringAdvisorView } from './components/RefactoringAdvisorView';
 import { TimeMachineWorkstation } from './components/TimeMachineWorkstation';
 import { readPreference, savePreference, type WorkstationMode } from './utils/preferences';
 import { SummaryStrip } from './components/SummaryStrip';
+import type {
+  LiveAlert,
+  LiveArchitectureDelta,
+  LiveEventEnvelope,
+  LiveHistoryEntry,
+  LiveSessionInfo,
+  SseConnectionState,
+} from './types/live';
 import type {
   AnalysisMode,
   AnalysisResult,
@@ -37,6 +58,13 @@ import type {
   ScanProgress,
   SourceType,
 } from './types/repodna';
+import {
+  ALL_LIVE_EVENT_TYPES,
+  createStreamSequenceGuard,
+  evaluateIncomingLiveEvent,
+  upsertLiveAlert,
+  type StreamSequenceGuardState,
+} from './utils/liveStream';
 import {
   filterFiles,
   type GraphDensityMode,
@@ -82,6 +110,7 @@ export const App: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<
     | 'studio'
+    | 'live'
     | 'intelligence'
     | 'report'
     | 'guardian'
@@ -90,6 +119,25 @@ export const App: React.FC = () => {
     | 'history'
     | 'advisor'
   >('studio');
+
+  // Live Architecture Engine state (opt-in only; never auto-starts)
+  const [liveSession, setLiveSession] = useState<LiveSessionInfo | null>(null);
+  const [liveConnectionState, setLiveConnectionState] = useState<SseConnectionState>('disconnected');
+  const [liveHistory, setLiveHistory] = useState<LiveHistoryEntry[]>([]);
+  const [liveAlerts, setLiveAlerts] = useState<LiveAlert[]>([]);
+  const [liveBusyAction, setLiveBusyAction] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveChangedNodeIds, setLiveChangedNodeIds] = useState<Set<string>>(() => new Set());
+  const [liveChangedEdgeKeys, setLiveChangedEdgeKeys] = useState<Set<string>>(() => new Set());
+  const [removedSelectionNotice, setRemovedSelectionNotice] = useState<string | null>(null);
+  const [livePoliteAnnouncement, setLivePoliteAnnouncement] = useState<string>('');
+
+  const eventSourceRef = useRef<EventSource | null>(null);
+  const streamGuardRef = useRef<StreamSequenceGuardState | null>(null);
+  const lastEventIdRef = useRef<string | null>(null);
+  const resyncTimerRef = useRef<number | null>(null);
+  const highlightClearTimerRef = useRef<number | null>(null);
+  const announceTimerRef = useRef<number | null>(null);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [layoutMode, setLayoutMode] = useState(() => readPreference<LayoutMode>('layout', 'layered', (v): v is LayoutMode => v === 'layered' || v === 'cluster' || v === 'radial'));
   const [densityMode, setDensityMode] = useState(() => readPreference<GraphDensityMode>('density', 'balanced', (v): v is GraphDensityMode => v === 'compact' || v === 'balanced' || v === 'spacious'));
@@ -177,15 +225,337 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Clean up any polling timer on unmount
+  // Clean up any polling timer or live SSE stream on unmount
   useEffect(() => {
     return () => {
       if (pollTimerRef.current !== null) {
         window.clearTimeout(pollTimerRef.current);
         pollTimerRef.current = null;
       }
+      if (resyncTimerRef.current !== null) {
+        window.clearTimeout(resyncTimerRef.current);
+        resyncTimerRef.current = null;
+      }
+      if (highlightClearTimerRef.current !== null) {
+        window.clearTimeout(highlightClearTimerRef.current);
+        highlightClearTimerRef.current = null;
+      }
+      if (announceTimerRef.current !== null) {
+        window.clearTimeout(announceTimerRef.current);
+        announceTimerRef.current = null;
+      }
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
     };
   }, []);
+
+  const queuePoliteAnnouncement = useCallback((message: string) => {
+    if (announceTimerRef.current !== null) {
+      window.clearTimeout(announceTimerRef.current);
+    }
+    announceTimerRef.current = window.setTimeout(() => {
+      setLivePoliteAnnouncement(message);
+    }, 350);
+  }, []);
+
+  const applyVerifiedLiveSnapshot = useCallback(
+    (nextAnalysis: AnalysisResult) => {
+      setResult(nextAnalysis);
+      setSelectedFileId((prevSelected) => {
+        if (!prevSelected) return nextAnalysis.files[0]?.id ?? null;
+        const stillExists = nextAnalysis.files.some((f) => f.id === prevSelected);
+        if (stillExists) {
+          setRemovedSelectionNotice(null);
+          return prevSelected;
+        }
+        setRemovedSelectionNotice(prevSelected);
+        return null;
+      });
+    },
+    []
+  );
+
+  const resyncAuthoritativeLiveState = useCallback(
+    async (sessionId: string) => {
+      try {
+        const [info, histResp, alertsResp] = await Promise.all([
+          fetchLiveSession(sessionId),
+          fetchLiveHistory(sessionId, 50),
+          fetchLiveAlerts(sessionId),
+        ]);
+        setLiveSession(info);
+        setLiveHistory(histResp.entries);
+        setLiveAlerts(alertsResp.alerts);
+        if (info.last_analysis_id) {
+          try {
+            const snapResp = await fetchLiveSessionSnapshot(sessionId);
+            applyVerifiedLiveSnapshot(snapResp.analysis);
+          } catch {
+            // Snapshot may still be initializing
+          }
+        }
+      } catch (err: unknown) {
+        setLiveError(err instanceof Error ? err.message : 'Failed to synchronize live session state.');
+      }
+    },
+    [applyVerifiedLiveSnapshot]
+  );
+
+  const scheduleLiveResync = useCallback(
+    (sessionId: string) => {
+      if (resyncTimerRef.current !== null) {
+        window.clearTimeout(resyncTimerRef.current);
+      }
+      resyncTimerRef.current = window.setTimeout(() => {
+        resyncTimerRef.current = null;
+        void resyncAuthoritativeLiveState(sessionId);
+      }, 120);
+    },
+    [resyncAuthoritativeLiveState]
+  );
+
+  const connectLiveEventStream = useCallback(
+    (sessionId: string, sessionGeneration: number) => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+      if (typeof EventSource === 'undefined') {
+        setLiveConnectionState('disconnected');
+        return;
+      }
+
+      streamGuardRef.current = createStreamSequenceGuard(sessionId, sessionGeneration);
+      setLiveConnectionState('connecting');
+
+      const es = new EventSource(getLiveEventsUrl(sessionId, lastEventIdRef.current));
+      eventSourceRef.current = es;
+
+      es.onopen = () => {
+        setLiveConnectionState('connected');
+        setLiveError(null);
+      };
+
+      es.onerror = () => {
+        if (es.readyState === EventSource.CLOSED) {
+          setLiveConnectionState('disconnected');
+        } else {
+          setLiveConnectionState('reconnecting');
+        }
+      };
+
+      const onTypedEvent = (rawEvent: MessageEvent) => {
+        try {
+          const envelope = JSON.parse(String(rawEvent.data)) as LiveEventEnvelope;
+          const guard =
+            streamGuardRef.current ??
+            createStreamSequenceGuard(envelope.session_id, envelope.session_generation);
+          const verdict = evaluateIncomingLiveEvent(guard, envelope);
+          if (!verdict.accepted) {
+            return;
+          }
+          streamGuardRef.current = verdict.nextGuard;
+          lastEventIdRef.current = envelope.event_id;
+
+          if (envelope.event_type === 'stream_reset') {
+            scheduleLiveResync(sessionId);
+            return;
+          }
+
+          if (envelope.event_type === 'alert_created' || envelope.event_type === 'alert_resolved') {
+            const alertObj = envelope.payload as unknown as LiveAlert;
+            if (alertObj && alertObj.alert_id) {
+              setLiveAlerts((prev) => upsertLiveAlert(prev, alertObj));
+              if (envelope.event_type === 'alert_created') {
+                queuePoliteAnnouncement(`New live alert: ${alertObj.title}`);
+              } else {
+                queuePoliteAnnouncement(`Live alert resolved: ${alertObj.title}`);
+              }
+            }
+            return;
+          }
+
+          if (envelope.event_type === 'architecture_delta') {
+            const deltaObj = envelope.payload as unknown as LiveArchitectureDelta;
+            if (deltaObj) {
+              const changedNodes = new Set<string>([
+                ...(deltaObj.added_modules ?? []),
+                ...(deltaObj.renamed_modules ?? []).map((r) => r.new_path),
+                ...(deltaObj.added_edges ?? []).map((e) => e.source),
+                ...(deltaObj.added_edges ?? []).map((e) => e.target),
+                ...(deltaObj.coupling_deltas ?? []).map((c) => c.file_id),
+              ]);
+              const changedEdges = new Set<string>([
+                ...(deltaObj.added_edges ?? []).map((e) => `${e.source}->${e.target}`),
+                ...(deltaObj.changed_edges ?? []).map((e) => `${e.source}->${e.target}`),
+              ]);
+              setLiveChangedNodeIds(changedNodes);
+              setLiveChangedEdgeKeys(changedEdges);
+              if (highlightClearTimerRef.current !== null) {
+                window.clearTimeout(highlightClearTimerRef.current);
+              }
+              highlightClearTimerRef.current = window.setTimeout(() => {
+                setLiveChangedNodeIds(new Set());
+                setLiveChangedEdgeKeys(new Set());
+              }, 3500);
+            }
+            return;
+          }
+
+          if (envelope.event_type === 'snapshot_published') {
+            scheduleLiveResync(sessionId);
+            queuePoliteAnnouncement(
+              envelope.payload.has_architectural_changes
+                ? 'Live architecture snapshot updated with structural changes.'
+                : 'Live architecture snapshot verified current.'
+            );
+            return;
+          }
+
+          if (
+            envelope.event_type === 'session_state_changed' ||
+            envelope.event_type === 'freshness_changed' ||
+            envelope.event_type === 'reconciliation_required' ||
+            envelope.event_type === 'analysis_completed' ||
+            envelope.event_type === 'analysis_failed'
+          ) {
+            scheduleLiveResync(sessionId);
+            return;
+          }
+
+          if (envelope.event_type === 'session_stopped') {
+            es.close();
+            if (eventSourceRef.current === es) {
+              eventSourceRef.current = null;
+            }
+            setLiveConnectionState('disconnected');
+            scheduleLiveResync(sessionId);
+          }
+        } catch {
+          // Ignore malformed event payloads safely
+        }
+      };
+
+      for (const evType of ALL_LIVE_EVENT_TYPES) {
+        es.addEventListener(evType, onTypedEvent as EventListener);
+      }
+    },
+    [queuePoliteAnnouncement, scheduleLiveResync]
+  );
+
+  const handleStartLiveWatch = async (forcePolling: boolean = false) => {
+    const activeTarget = targetInput.trim() || defaultWorkspacePath;
+    if (!activeTarget || sourceType !== 'local' || activeTarget === 'demo') {
+      setLiveError(t('live.localOnlyNotice'));
+      return;
+    }
+    setLiveBusyAction('start');
+    setLiveError(null);
+    lastEventIdRef.current = null;
+    try {
+      const info = await createLiveSession({
+        target: activeTarget,
+        limits,
+        live_limits: { workers },
+        force_polling: forcePolling,
+        use_cache: useCache,
+        persist_history: true,
+      });
+      setLiveSession(info);
+      connectLiveEventStream(info.session_id, info.session_generation);
+      scheduleLiveResync(info.session_id);
+    } catch (err: unknown) {
+      setLiveError(err instanceof Error ? err.message : 'Failed to start live architecture watch.');
+    } finally {
+      setLiveBusyAction(null);
+    }
+  };
+
+  const handlePauseLiveWatch = async () => {
+    if (!liveSession) return;
+    setLiveBusyAction('pause');
+    setLiveError(null);
+    try {
+      const info = await pauseLiveSession(liveSession.session_id);
+      setLiveSession(info);
+      scheduleLiveResync(info.session_id);
+    } catch (err: unknown) {
+      setLiveError(err instanceof Error ? err.message : 'Failed to pause live session.');
+    } finally {
+      setLiveBusyAction(null);
+    }
+  };
+
+  const handleResumeLiveWatch = async () => {
+    if (!liveSession) return;
+    setLiveBusyAction('resume');
+    setLiveError(null);
+    try {
+      const info = await resumeLiveSession(liveSession.session_id);
+      setLiveSession(info);
+      scheduleLiveResync(info.session_id);
+    } catch (err: unknown) {
+      setLiveError(err instanceof Error ? err.message : 'Failed to resume live session.');
+    } finally {
+      setLiveBusyAction(null);
+    }
+  };
+
+  const handleReconcileLiveWatch = async () => {
+    if (!liveSession) return;
+    setLiveBusyAction('reconcile');
+    setLiveError(null);
+    try {
+      const info = await reconcileLiveSession(liveSession.session_id);
+      setLiveSession(info);
+      scheduleLiveResync(info.session_id);
+    } catch (err: unknown) {
+      setLiveError(err instanceof Error ? err.message : 'Failed to trigger reconciliation.');
+    } finally {
+      setLiveBusyAction(null);
+    }
+  };
+
+  const handleStopLiveWatch = async () => {
+    if (!liveSession) return;
+    setLiveBusyAction('stop');
+    setLiveError(null);
+    try {
+      const info = await stopLiveSession(liveSession.session_id);
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+      setLiveConnectionState('disconnected');
+      setLiveSession(info);
+    } catch (err: unknown) {
+      setLiveError(err instanceof Error ? err.message : 'Failed to stop live session.');
+    } finally {
+      setLiveBusyAction(null);
+    }
+  };
+
+  const handleClearLiveHistory = async () => {
+    if (!liveSession) return;
+    try {
+      await clearLiveHistory(liveSession.session_id);
+      setLiveHistory([]);
+    } catch (err: unknown) {
+      setLiveError(err instanceof Error ? err.message : 'Failed to clear live history.');
+    }
+  };
+
+  const handleAcknowledgeLiveAlert = async (alertId: string) => {
+    if (!liveSession) return;
+    try {
+      const updated = await acknowledgeLiveAlert(liveSession.session_id, alertId);
+      setLiveAlerts((prev) => upsertLiveAlert(prev, updated));
+    } catch (err: unknown) {
+      setLiveError(err instanceof Error ? err.message : 'Failed to acknowledge alert.');
+    }
+  };
 
   const handleCancelJob = async () => {
     scanSessionIdRef.current += 1;
@@ -426,7 +796,31 @@ export const App: React.FC = () => {
         workstationMode={workstationMode}
         onWorkstationModeChange={setWorkstationMode}
         onOpenTour={() => setTourOpen(true)}
+        liveSession={liveSession}
+        liveConnectionState={liveConnectionState}
       />
+
+      {/* Centralized debounced polite live-region announcer (prevents screen-reader spam) */}
+      <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        {livePoliteAnnouncement}
+      </div>
+
+      {removedSelectionNotice && (
+        <div
+          role="status"
+          data-testid="removed-selection-notice"
+          className="bg-warning/10 border-b border-warning/40 px-4 py-1.5 flex items-center justify-between gap-2 text-xs text-warning"
+        >
+          <span>{t('live.selectedNodeRemoved', { fileId: removedSelectionNotice })}</span>
+          <button
+            type="button"
+            onClick={() => setRemovedSelectionNotice(null)}
+            className="px-2 py-0.5 rounded bg-canvas border border-line text-[11px] text-ink cursor-pointer"
+          >
+            {t('common.dismiss')}
+          </button>
+        </div>
+      )}
 
       {errorBanner && (
         <div
@@ -493,7 +887,27 @@ export const App: React.FC = () => {
       )}
 
       <main id="main-workspace" tabIndex={-1} className="flex-1 flex flex-col overflow-hidden">
-        {!result ? (
+        {activeTab === 'live' ? (
+          <LiveWorkstationView
+            sourceType={sourceType}
+            targetPath={targetInput || defaultWorkspacePath}
+            session={liveSession}
+            connectionState={liveConnectionState}
+            history={liveHistory}
+            alerts={liveAlerts}
+            busyAction={liveBusyAction}
+            liveError={liveError}
+            workstationMode={workstationMode}
+            onStartWatch={(fp) => void handleStartLiveWatch(fp)}
+            onPauseWatch={() => void handlePauseLiveWatch()}
+            onResumeWatch={() => void handleResumeLiveWatch()}
+            onReconcileNow={() => void handleReconcileLiveWatch()}
+            onStopWatch={() => void handleStopLiveWatch()}
+            onClearHistory={() => void handleClearLiveHistory()}
+            onAcknowledgeAlert={(id) => void handleAcknowledgeLiveAlert(id)}
+            onInspectModuleInStudio={handleSelectFileFromReport}
+          />
+        ) : !result ? (
           <Launchpad
             workspace={defaultWorkspacePath}
             scanning={activeJob !== null}
@@ -633,6 +1047,9 @@ export const App: React.FC = () => {
                   highlightCycles={highlightCycles}
                   onToggleHighlightCycles={() => setHighlightCycles((prev) => !prev)}
                   workstationMode={workstationMode}
+                  isLiveActive={Boolean(liveSession && liveSession.state !== 'STOPPED')}
+                  liveChangedNodeIds={liveChangedNodeIds}
+                  liveChangedEdgeKeys={liveChangedEdgeKeys}
                 />
               </Suspense>
 

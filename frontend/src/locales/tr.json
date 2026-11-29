@@ -535,5 +535,83 @@
     "fallbackPrefix": "Geri Dönüş:",
     "workersShort": "{{count}} işçi",
     "visibleEdgesDisclosure": "{{visible}} / {{total}} bağlantı görünür (kompakt)"
+  },
+  "live": {
+    "tabLabel": "Canlı",
+    "title": "Canlı Mimari Motoru",
+    "optInSubtitle": "Yerel çalışma ağacınız için SHA-256 doğrulamalı, isteğe bağlı sürekli mimari izleme.",
+    "localOnlyNotice": "Canlı Mimari izlemeyi etkinleştirmek için yerel bir depo klasörü seçin.",
+    "startWatch": "İzlemeyi Başlat",
+    "starting": "Başlatılıyor…",
+    "pause": "Duraklat",
+    "resume": "Devam Et",
+    "reconcileNow": "Doğrula",
+    "stopWatch": "Durdur",
+    "forcePolling": "Yoklama (Polling) modu",
+    "freshnessLabel": "Güncellik",
+    "summarySection": "Canlı oturum özeti",
+    "watchStateLabel": "İzleme Durumu",
+    "notStarted": "İzleme kapalı (isteğe bağlı)",
+    "lastVerifiedLabel": "Son Doğrulanmış Güncelleme",
+    "noSnapshotYet": "İlk doğrulanmış anlık görüntü bekleniyor",
+    "lastDeltaLabel": "Son Mimari Değişiklik",
+    "noChangesYet": "Henüz çalışma ağacı değişikliği gözlenmedi.",
+    "activeRisksLabel": "Aktif Riskler",
+    "reviewAlertsBelow": "Aşağıdaki aktif uyarıları inceleyin",
+    "noActiveRisks": "Yeni mimari risk tespit edilmedi",
+    "pausedFreshnessWarning": "Canlı izleme duraklatıldı. Duraklatma sırasında yapılan değişiklikler devam ettirilip doğrulanana kadar yansıtılmaz.",
+    "degradedPrefix": "Kısıtlı mod",
+    "timelineTitle": "Canlı Çalışma Ağacı Zaman Çizelgesi",
+    "clearHistory": "Temizle",
+    "timelineEmpty": "Git geçmişinden ayrı olarak çalışma ağacı mimari değişikliklerini kaydetmek için canlı izlemeyi başlatın.",
+    "filesShort": "dosya",
+    "snapshotUnavailable": "anlık görüntü önbellekten silindi",
+    "cyclesLabel": "döngü",
+    "symbolsLabel": "genel sembol",
+    "alertsTitle": "Canlı Guardian Uyarıları",
+    "filterAlerts": "Canlı uyarıları filtrele",
+    "alertsEmpty": "Seçili filtreyle eşleşen uyarı yok.",
+    "acknowledge": "Onayla",
+    "acknowledgedStillPresent": "Onaylandı — alttaki mimari sorun çözülene kadar devam etmektedir.",
+    "confidenceLabel": "Güven",
+    "evidenceLabel": "Kanıt",
+    "selectedNodeRemoved": "Önceden seçilen '{{fileId}}' modülü son çalışma ağacı güncellemesinde kaldırıldı.",
+    "status": {
+      "OFF": "KAPALI",
+      "WATCHING": "İZLENİYOR",
+      "UPDATING": "GÜNCELLENİYOR",
+      "PAUSED": "DURAKLATILDI",
+      "STALE": "ESKİMİŞ",
+      "DEGRADED": "KISITLI"
+    },
+    "freshness": {
+      "VERIFIED_CURRENT": "Doğrulanmış Güncel",
+      "CHANGE_PENDING": "Değişiklik Bekliyor",
+      "ANALYZING": "Analiz Ediliyor",
+      "STALE": "Eskimiş",
+      "UNKNOWN": "Bilinmiyor",
+      "DEGRADED": "Kısıtlı"
+    },
+    "connection": {
+      "disconnected": "Akış Kapalı",
+      "connecting": "Bağlanıyor…",
+      "connected": "Akış Açık",
+      "reconnecting": "Yeniden Bağlanıyor…",
+      "error": "Akış Hatası"
+    },
+    "alertFilter": {
+      "ALL": "Tümü",
+      "ACTIVE": "Aktif",
+      "ACKNOWLEDGED": "Onaylı",
+      "RESOLVED": "Çözüldü"
+    },
+    "diag": {
+      "backend": "İzleyici",
+      "pendingFiles": "Bekleyen Kuyruk",
+      "phase": "Son Aşama",
+      "reuseRatio": "Önbellek / Analiz",
+      "generation": "Nesil",
+      "batchesReconciles": "Toplu / Doğrulama"
+    }
   }
 }

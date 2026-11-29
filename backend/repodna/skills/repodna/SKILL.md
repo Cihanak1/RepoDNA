@@ -9,9 +9,9 @@ RepoDNA provides deterministic, read-only architectural and code intelligence fo
 
 ---
 
-## 1. Fast Routing & Tool Invocation Matrix (23 MCP Tools)
+## 1. Fast Routing & Tool Invocation Matrix (27 MCP Tools)
 
-RepoDNA provides 23 read-only MCP tools:
+RepoDNA provides 27 read-only MCP tools:
 
 | Category | Tool Name | When to Use | Key Arguments |
 | :--- | :--- | :--- | :--- |
@@ -38,6 +38,10 @@ RepoDNA provides 23 read-only MCP tools:
 | **History** | `repodna_history_timeline` | Trace chronological architectural trajectory across commits | `target="."`, `limit=30` |
 | **History** | `repodna_history_evidence` | Non-destructive historical Git blob inspection with verification | `target="."`, `commit_sha="<sha>"`, `file_path="..."` |
 | **Coverage** | `repodna_analysis_coverage` | Verify AST coverage ratio and unverified rules | `target="."` |
+| **Live** | `repodna_live_status` | Read-only live session state, freshness, watcher health & PID liveness | `target="."` |
+| **Live** | `repodna_live_changes` | Recent bounded working-tree live architectural deltas | `target="."`, `limit=20` |
+| **Live** | `repodna_live_alerts` | Active/acknowledged/resolved live architectural & operational alerts | `target="."`, `status="ACTIVE"` |
+| **Live** | `repodna_live_context` | Combined live status, alerts, and recent working-tree deltas for AI agents | `target="."`, `limit=10` |
 
 ---
 
@@ -134,6 +138,10 @@ RepoDNA provides 23 read-only MCP tools:
 If running in terminal without MCP server:
 
 ```bash
+# Live Architecture Engine (opt-in local watch mode)
+repodna watch . --format table
+repodna watch . --format jsonl --debounce-ms 300
+
 # Architecture Refactoring Advisor
 repodna advisor . --category circular_dependency_reduction --format markdown
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Background,
@@ -29,6 +29,8 @@ import type { WorkstationMode } from '../utils/preferences';
 import {
   applySelectionToLayout,
   computeBaseGraphLayout,
+  mergeIncrementalBaseLayout,
+  type BaseGraphLayout,
   type GraphDensityMode,
   type GraphGroupingMode,
   type LayoutMode,
@@ -52,10 +54,13 @@ interface DependencyGraphProps {
   highlightCycles: boolean;
   onToggleHighlightCycles: () => void;
   workstationMode?: WorkstationMode;
+  isLiveActive?: boolean;
+  liveChangedNodeIds?: Set<string>;
+  liveChangedEdgeKeys?: Set<string>;
 }
 
 const ModuleGraphNode = React.memo(({ data }: NodeProps<Node<ModuleNodeData>>) => {
-  const { file, isSelected, highlightCycles, isPackageCluster } = data;
+  const { file, isSelected, highlightCycles, isPackageCluster, isLiveChanged } = data;
   return (
     <div
       data-testid={`graph-node-${file.id}`}
@@ -63,6 +68,7 @@ const ModuleGraphNode = React.memo(({ data }: NodeProps<Node<ModuleNodeData>>) =
       data-selected={isSelected}
       data-cycle={file.in_cycle && highlightCycles}
       data-package={isPackageCluster}
+      data-live-changed={isLiveChanged ? 'true' : undefined}
       title={file.id}
     >
       <Handle type="target" position={Position.Top} />
@@ -151,6 +157,9 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
   highlightCycles,
   onToggleHighlightCycles,
   workstationMode = 'simple',
+  isLiveActive = false,
+  liveChangedNodeIds,
+  liveChangedEdgeKeys,
 }) => {
   const { t, i18n } = useTranslation();
   const [fitTriggerCount, setFitTriggerCount] = useState(0);
@@ -160,9 +169,27 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
     positions: Record<string, { x: number; y: number }>;
   }>({ scope: positionScope, positions: {} });
 
+  // Preserve previous base layout across incremental live updates in the same layout scope
+  const prevLayoutRef = useRef<{ scope: string; layout: BaseGraphLayout } | null>(null);
+  const [layoutEpoch, setLayoutEpoch] = useState(0);
+
   const baseLayout = useMemo(() => {
-    return computeBaseGraphLayout(files, edges, layoutMode, densityMode, groupingMode);
-  }, [files, edges, layoutMode, densityMode, groupingMode]);
+    const prev = prevLayoutRef.current;
+    const nextLayout =
+      prev && prev.scope === positionScope && isLiveActive
+        ? mergeIncrementalBaseLayout(
+            prev.layout,
+            files,
+            edges,
+            layoutMode,
+            densityMode,
+            groupingMode
+          )
+        : computeBaseGraphLayout(files, edges, layoutMode, densityMode, groupingMode);
+    prevLayoutRef.current = { scope: positionScope, layout: nextLayout };
+    return nextLayout;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files, edges, layoutMode, densityMode, groupingMode, positionScope, isLiveActive, layoutEpoch]);
 
   const {
     nodes,
@@ -177,9 +204,20 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
       neighborIds,
       highlightCycles,
       densityMode,
-      groupingMode
+      groupingMode,
+      liveChangedNodeIds,
+      liveChangedEdgeKeys
     );
-  }, [baseLayout, selectedFileId, neighborIds, highlightCycles, densityMode, groupingMode]);
+  }, [
+    baseLayout,
+    selectedFileId,
+    neighborIds,
+    highlightCycles,
+    densityMode,
+    groupingMode,
+    liveChangedNodeIds,
+    liveChangedEdgeKeys,
+  ]);
 
   const displayNodes = useMemo(() => {
     if (manualPositions.scope !== positionScope) return nodes;
@@ -190,7 +228,9 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
   }, [nodes, manualPositions, positionScope]);
 
   const handleResetLayoutAndFit = () => {
+    prevLayoutRef.current = null;
     setManualPositions({ scope: positionScope, positions: {} });
+    setLayoutEpoch((c) => c + 1);
     setFitTriggerCount((c) => c + 1);
   };
 
@@ -397,7 +437,11 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             proOptions={{ hideAttribution: true }}
           >
             <FitViewController
-              triggerKey={`${layoutMode}-${densityMode}-${groupingMode}-${focusNeighborhood}-${nodes.length}-${fitTriggerCount}`}
+              triggerKey={
+                isLiveActive
+                  ? `${layoutMode}-${densityMode}-${groupingMode}-${focusNeighborhood}-${fitTriggerCount}`
+                  : `${layoutMode}-${densityMode}-${groupingMode}-${focusNeighborhood}-${nodes.length}-${fitTriggerCount}`
+              }
             />
             <SelectionZoom selectedId={nodes.find((node) => node.data.isSelected)?.id ?? null} />
             <Background color="var(--border-subtle)" gap={22} size={1} />

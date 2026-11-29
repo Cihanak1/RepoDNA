@@ -396,7 +396,7 @@ def test_advisor_mcp_tool_dispatch() -> None:
     tools = server.get_tools_list()
     tool_names = [t["name"] for t in tools]
     assert "repodna_refactoring_advisor" in tool_names
-    assert len(tool_names) == 23
+    assert len(tool_names) == 27
 
     # Dispatch to demo target
     res = server.call_tool(

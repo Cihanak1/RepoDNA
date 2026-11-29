@@ -1,0 +1,21 @@
+{
+  "generated_at": "2026-11-29T16:12:43.195416+00:00",
+  "cpu_measurement_definition": "100 * (time.process_time() delta / wall_seconds) for the full Python + Rust watcher process (100% = 1 full logical core)",
+  "native_idle": {
+    "duration_seconds": 300.0,
+    "process_cpu_seconds": 0.3281,
+    "idle_cpu_pct_of_single_core": 0.1094,
+    "rss_start_mb": 50.74,
+    "rss_end_mb": 50.81,
+    "threads_start": 3,
+    "threads_end": 3,
+    "handles_start": 198,
+    "handles_end": 197
+  },
+  "polling_fallback_idle": {
+    "duration_seconds": 30.0,
+    "poll_interval_ms": 500,
+    "process_cpu_seconds": 7.9375,
+    "idle_cpu_pct_of_single_core": 26.4583
+  }
+}

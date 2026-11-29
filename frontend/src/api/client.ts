@@ -7,6 +7,14 @@ import type {
 } from '../types/history';
 import type { RefactoringAdvisorReport } from '../types/advisor';
 import type {
+  LiveAlert,
+  LiveAlertsResponse,
+  LiveSessionCreateRequest,
+  LiveSessionInfo,
+  LiveSnapshotResponse,
+  LiveTimelineResponse,
+} from '../types/live';
+import type {
   AgentContextResponse,
   AnalysisResult,
   ArchitectureContract,
@@ -455,5 +463,107 @@ export async function fetchAnalysisPerformance(
 }> {
   const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/performance`);
   return handleResponse(resp);
+}
+
+// ---------------------------------------------------------------------------
+// RepoDNA v0.9.0 — Live Architecture Engine REST & SSE API
+// ---------------------------------------------------------------------------
+
+export async function createLiveSession(
+  request: LiveSessionCreateRequest
+): Promise<LiveSessionInfo> {
+  const resp = await fetch(`${API_BASE}/live/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  return handleResponse<LiveSessionInfo>(resp);
+}
+
+export async function listLiveSessions(): Promise<LiveSessionInfo[]> {
+  const resp = await fetch(`${API_BASE}/live/sessions`);
+  return handleResponse<LiveSessionInfo[]>(resp);
+}
+
+export async function fetchLiveSession(sessionId: string): Promise<LiveSessionInfo> {
+  const resp = await fetch(`${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}`);
+  return handleResponse<LiveSessionInfo>(resp);
+}
+
+export async function fetchLiveSessionSnapshot(sessionId: string): Promise<LiveSnapshotResponse> {
+  const resp = await fetch(`${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/snapshot`);
+  return handleResponse<LiveSnapshotResponse>(resp);
+}
+
+export async function pauseLiveSession(sessionId: string): Promise<LiveSessionInfo> {
+  const resp = await fetch(`${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/pause`, {
+    method: 'POST',
+  });
+  return handleResponse<LiveSessionInfo>(resp);
+}
+
+export async function resumeLiveSession(sessionId: string): Promise<LiveSessionInfo> {
+  const resp = await fetch(`${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/resume`, {
+    method: 'POST',
+  });
+  return handleResponse<LiveSessionInfo>(resp);
+}
+
+export async function reconcileLiveSession(sessionId: string): Promise<LiveSessionInfo> {
+  const resp = await fetch(`${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/reconcile`, {
+    method: 'POST',
+  });
+  return handleResponse<LiveSessionInfo>(resp);
+}
+
+export async function stopLiveSession(sessionId: string): Promise<LiveSessionInfo> {
+  const resp = await fetch(`${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
+  return handleResponse<LiveSessionInfo>(resp);
+}
+
+export async function fetchLiveHistory(
+  sessionId: string,
+  limit: number = 50
+): Promise<LiveTimelineResponse> {
+  const resp = await fetch(
+    `${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/history?limit=${limit}`
+  );
+  return handleResponse<LiveTimelineResponse>(resp);
+}
+
+export async function clearLiveHistory(
+  sessionId: string
+): Promise<{ cleared: boolean; session_id: string; deleted_entries: number }> {
+  const resp = await fetch(`${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/history`, {
+    method: 'DELETE',
+  });
+  return handleResponse<{ cleared: boolean; session_id: string; deleted_entries: number }>(resp);
+}
+
+export async function fetchLiveAlerts(
+  sessionId: string,
+  status?: string
+): Promise<LiveAlertsResponse> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  const resp = await fetch(`${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/alerts${qs}`);
+  return handleResponse<LiveAlertsResponse>(resp);
+}
+
+export async function acknowledgeLiveAlert(
+  sessionId: string,
+  alertId: string
+): Promise<LiveAlert> {
+  const resp = await fetch(
+    `${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/alerts/${encodeURIComponent(alertId)}/acknowledge`,
+    { method: 'POST' }
+  );
+  return handleResponse<LiveAlert>(resp);
+}
+
+export function getLiveEventsUrl(sessionId: string, lastEventId?: string | null): string {
+  const qs = lastEventId ? `?last_event_id=${encodeURIComponent(lastEventId)}` : '';
+  return `${API_BASE}/live/sessions/${encodeURIComponent(sessionId)}/events${qs}`;
 }
 

@@ -1,6 +1,6 @@
-﻿# RepoDNA v0.7.0 — Repository Intelligence Platform Quick Launcher
+﻿# RepoDNA v0.9.0 — Repository Intelligence Platform Quick Launcher
 Write-Host "===================================================" -ForegroundColor Cyan
-Write-Host "  RepoDNA v0.7.0 — Repository Intelligence Platform" -ForegroundColor Cyan
+Write-Host "  RepoDNA v0.9.0 — Repository Intelligence Platform" -ForegroundColor Cyan
 Write-Host "===================================================" -ForegroundColor Cyan
 Write-Host ""
 

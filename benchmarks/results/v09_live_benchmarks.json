@@ -1,0 +1,380 @@
+{
+  "generated_at": "2026-11-29T16:07:12.381641+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "cpu_count": 16,
+  "repeats": 20,
+  "repositories": {
+    "RepoDNA": {
+      "git_sha": "60f246174570e4574a47bc6fb0535eb20ce553ff",
+      "language": "python",
+      "files": 225,
+      "loc": 56403,
+      "manual_cold_ms": 988.39,
+      "manual_warm_ms": 143.0,
+      "leaf_file": "backend/repodna/mcp/__main__.py",
+      "scenario_B_leaf_edit": {
+        "e2e_save_to_sse": {
+          "count": 20,
+          "p50_ms": 858.07,
+          "p95_ms": 915.03,
+          "min_ms": 785.84,
+          "max_ms": 959.58
+        },
+        "detect_plus_debounce": {
+          "count": 20,
+          "p50_ms": 393.61,
+          "p95_ms": 407.48,
+          "min_ms": 379.16,
+          "max_ms": 417.83
+        },
+        "analysis_only": {
+          "count": 20,
+          "p50_ms": 467.29,
+          "p95_ms": 521.53,
+          "min_ms": 406.66,
+          "max_ms": 552.09
+        },
+        "publish_sse": {
+          "count": 20,
+          "p50_ms": 0.01,
+          "p95_ms": 0.01,
+          "min_ms": 0.0,
+          "max_ms": 0.04
+        }
+      },
+      "scenario_D_atomic_save": {
+        "e2e_save_to_sse_ms": 873.46,
+        "detect_plus_debounce_ms": 394.43,
+        "analysis_ms": 479.03,
+        "publish_sse_ms": 0.01
+      }
+    },
+    "psf/requests": {
+      "git_sha": "3c7baaa05ab4aa49cc819ce3a819d260de19c157",
+      "language": "python",
+      "files": 123,
+      "loc": 14660,
+      "manual_cold_ms": 378.19,
+      "manual_warm_ms": 106.94,
+      "leaf_file": "setup.py",
+      "scenario_B_leaf_edit": {
+        "e2e_save_to_sse": {
+          "count": 20,
+          "p50_ms": 658.7,
+          "p95_ms": 738.5,
+          "min_ms": 609.0,
+          "max_ms": 746.21
+        },
+        "detect_plus_debounce": {
+          "count": 20,
+          "p50_ms": 399.11,
+          "p95_ms": 411.45,
+          "min_ms": 386.56,
+          "max_ms": 414.39
+        },
+        "analysis_only": {
+          "count": 20,
+          "p50_ms": 263.75,
+          "p95_ms": 338.18,
+          "min_ms": 210.04,
+          "max_ms": 344.75
+        },
+        "publish_sse": {
+          "count": 20,
+          "p50_ms": 0.01,
+          "p95_ms": 0.01,
+          "min_ms": 0.01,
+          "max_ms": 0.22
+        }
+      },
+      "scenario_D_atomic_save": {
+        "e2e_save_to_sse_ms": 663.46,
+        "detect_plus_debounce_ms": 404.15,
+        "analysis_ms": 259.29,
+        "publish_sse_ms": 0.01
+      }
+    },
+    "pallets/flask": {
+      "git_sha": "49943b5a94413a530761350f04e896f76e8d620e",
+      "language": "python",
+      "files": 225,
+      "loc": 25359,
+      "manual_cold_ms": 871.36,
+      "manual_warm_ms": 159.34,
+      "leaf_file": "tests/test_apps/helloworld/wsgi.py",
+      "scenario_B_leaf_edit": {
+        "e2e_save_to_sse": {
+          "count": 10,
+          "p50_ms": 844.75,
+          "p95_ms": 898.4,
+          "min_ms": 810.22,
+          "max_ms": 898.4
+        },
+        "detect_plus_debounce": {
+          "count": 10,
+          "p50_ms": 397.47,
+          "p95_ms": 419.69,
+          "min_ms": 386.03,
+          "max_ms": 419.69
+        },
+        "analysis_only": {
+          "count": 10,
+          "p50_ms": 449.32,
+          "p95_ms": 489.91,
+          "min_ms": 411.36,
+          "max_ms": 489.91
+        },
+        "publish_sse": {
+          "count": 10,
+          "p50_ms": 0.01,
+          "p95_ms": 0.01,
+          "min_ms": 0.0,
+          "max_ms": 0.01
+        }
+      },
+      "scenario_D_atomic_save": {
+        "e2e_save_to_sse_ms": 877.11,
+        "detect_plus_debounce_ms": 388.82,
+        "analysis_ms": 488.28,
+        "publish_sse_ms": 0.0
+      }
+    },
+    "colinhacks/zod": {
+      "git_sha": "19c40d2072288b4cafec851e9d056a72a88e5973",
+      "language": "typescript",
+      "files": 632,
+      "loc": 124255,
+      "manual_cold_ms": 3472.65,
+      "manual_warm_ms": 491.48,
+      "leaf_file": "packages/tsc/extend.ts",
+      "scenario_B_leaf_edit": {
+        "e2e_save_to_sse": {
+          "count": 20,
+          "p50_ms": 1685.89,
+          "p95_ms": 1726.88,
+          "min_ms": 1484.4,
+          "max_ms": 1786.82
+        },
+        "detect_plus_debounce": {
+          "count": 20,
+          "p50_ms": 400.72,
+          "p95_ms": 418.42,
+          "min_ms": 381.82,
+          "max_ms": 418.83
+        },
+        "analysis_only": {
+          "count": 20,
+          "p50_ms": 1286.8,
+          "p95_ms": 1334.1,
+          "min_ms": 1089.47,
+          "max_ms": 1379.15
+        },
+        "publish_sse": {
+          "count": 20,
+          "p50_ms": 0.01,
+          "p95_ms": 0.01,
+          "min_ms": 0.01,
+          "max_ms": 0.02
+        }
+      },
+      "scenario_D_atomic_save": {
+        "e2e_save_to_sse_ms": 1726.38,
+        "detect_plus_debounce_ms": 407.95,
+        "analysis_ms": 1318.41,
+        "publish_sse_ms": 0.01
+      }
+    },
+    "expressjs/express": {
+      "git_sha": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "language": "javascript",
+      "files": 194,
+      "loc": 20640,
+      "manual_cold_ms": 1500.72,
+      "manual_warm_ms": 148.6,
+      "leaf_file": "examples/static-files/public/js/app.js",
+      "scenario_B_leaf_edit": {
+        "e2e_save_to_sse": {
+          "count": 10,
+          "p50_ms": 806.02,
+          "p95_ms": 914.02,
+          "min_ms": 669.38,
+          "max_ms": 914.02
+        },
+        "detect_plus_debounce": {
+          "count": 10,
+          "p50_ms": 399.9,
+          "p95_ms": 421.48,
+          "min_ms": 381.58,
+          "max_ms": 421.48
+        },
+        "analysis_only": {
+          "count": 10,
+          "p50_ms": 403.12,
+          "p95_ms": 511.45,
+          "min_ms": 274.68,
+          "max_ms": 511.45
+        },
+        "publish_sse": {
+          "count": 10,
+          "p50_ms": 0.01,
+          "p95_ms": 0.01,
+          "min_ms": 0.0,
+          "max_ms": 0.01
+        }
+      },
+      "scenario_D_atomic_save": {
+        "e2e_save_to_sse_ms": 857.09,
+        "detect_plus_debounce_ms": 421.98,
+        "analysis_ms": 435.08,
+        "publish_sse_ms": 0.01
+      }
+    },
+    "go-chi/chi": {
+      "git_sha": "c64ed7d6635f33a8b2feaff7dcfa55677023ac7d",
+      "language": "go",
+      "files": 110,
+      "loc": 10977,
+      "manual_cold_ms": 626.25,
+      "manual_warm_ms": 97.32,
+      "leaf_file": "_examples/logging/main.go",
+      "scenario_B_leaf_edit": {
+        "e2e_save_to_sse": {
+          "count": 10,
+          "p50_ms": 625.49,
+          "p95_ms": 770.44,
+          "min_ms": 579.94,
+          "max_ms": 770.44
+        },
+        "detect_plus_debounce": {
+          "count": 10,
+          "p50_ms": 402.19,
+          "p95_ms": 437.12,
+          "min_ms": 378.5,
+          "max_ms": 437.12
+        },
+        "analysis_only": {
+          "count": 10,
+          "p50_ms": 223.27,
+          "p95_ms": 348.64,
+          "min_ms": 193.96,
+          "max_ms": 348.64
+        },
+        "publish_sse": {
+          "count": 10,
+          "p50_ms": 0.01,
+          "p95_ms": 0.01,
+          "min_ms": 0.01,
+          "max_ms": 0.01
+        }
+      },
+      "scenario_D_atomic_save": {
+        "e2e_save_to_sse_ms": 684.15,
+        "detect_plus_debounce_ms": 410.36,
+        "analysis_ms": 273.78,
+        "publish_sse_ms": 0.01
+      }
+    },
+    "BurntSushi/ripgrep": {
+      "git_sha": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+      "language": "rust",
+      "files": 221,
+      "loc": 59537,
+      "manual_cold_ms": 1200.47,
+      "manual_warm_ms": 187.19,
+      "leaf_file": "crates/matcher/tests/tests.rs",
+      "scenario_B_leaf_edit": {
+        "e2e_save_to_sse": {
+          "count": 10,
+          "p50_ms": 879.9,
+          "p95_ms": 901.16,
+          "min_ms": 850.46,
+          "max_ms": 901.16
+        },
+        "detect_plus_debounce": {
+          "count": 10,
+          "p50_ms": 400.86,
+          "p95_ms": 417.42,
+          "min_ms": 391.77,
+          "max_ms": 417.42
+        },
+        "analysis_only": {
+          "count": 10,
+          "p50_ms": 473.51,
+          "p95_ms": 496.88,
+          "min_ms": 446.78,
+          "max_ms": 496.88
+        },
+        "publish_sse": {
+          "count": 10,
+          "p50_ms": 0.0,
+          "p95_ms": 0.01,
+          "min_ms": 0.0,
+          "max_ms": 0.01
+        }
+      },
+      "scenario_D_atomic_save": {
+        "e2e_save_to_sse_ms": 840.74,
+        "detect_plus_debounce_ms": 393.66,
+        "analysis_ms": 447.07,
+        "publish_sse_ms": 0.01
+      }
+    }
+  },
+  "scenarios": {
+    "C_public_symbol_change": {
+      "e2e_save_to_sse_ms": 383.9,
+      "detect_plus_debounce_ms": 302.59,
+      "analysis_ms": 81.29,
+      "publish_sse_ms": 0.01
+    },
+    "E_10_rapid_saves_convergence_ms": 514.47,
+    "F_100_file_burst": {
+      "convergence_ms": 780.47,
+      "final_files": 103,
+      "queue_hwm": 103
+    },
+    "G_500_file_burst": {
+      "convergence_ms": 3669.65,
+      "final_files": 603,
+      "queue_hwm": 336,
+      "overflow_count": 0
+    },
+    "I_new_cycle": {
+      "e2e_save_to_sse_ms": 813.4,
+      "detect_plus_debounce_ms": 288.12,
+      "analysis_ms": 525.26,
+      "publish_sse_ms": 0.01
+    },
+    "I_new_cycle_alert_active": true,
+    "J_cycle_resolution": {
+      "e2e_save_to_sse_ms": 331.65,
+      "detect_plus_debounce_ms": 306.84,
+      "analysis_ms": 24.8,
+      "publish_sse_ms": 0.0
+    },
+    "J_cycle_alert_resolved": true,
+    "K_pause_resume_reconcile": {
+      "convergence_ms": 52.98,
+      "missed_file_found": true
+    },
+    "L_overflow_recovery": {
+      "recovery_ms": 255.86,
+      "overflow_count": 1,
+      "recovered_freshness": "VERIFIED_CURRENT"
+    },
+    "N_slow_subscriber_isolation": {
+      "publish_600_events_ms": 4.07,
+      "slow_subscriber_resets": 4
+    },
+    "Q_10_start_stop_cycles": {
+      "total_ms": 426.89,
+      "threads_before": 1,
+      "threads_after": 1,
+      "handles_before": 224,
+      "handles_after": 279
+    }
+  },
+  "peak_rss_mb": 96.43,
+  "current_rss_mb": 82.45
+}

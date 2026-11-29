@@ -127,7 +127,9 @@ def test_mcp_exposes_snapshot_freshness_and_keeps_23_tools(tmp_path: Path, monke
     proj = _make_repo(tmp_path)
 
     server = RepoDNAMCPServer(allowed_roots=[proj])
-    assert len(server.get_tools_list()) == 23
+    tool_names = {t["name"] for t in server.get_tools_list()}
+    assert len(tool_names) == 27
+    assert {"repodna_live_status", "repodna_live_changes", "repodna_live_alerts", "repodna_live_context"}.issubset(tool_names)
 
     ov_raw = server.tool_repository_overview(target=str(proj), format="json")
     ov_data = json.loads(ov_raw)

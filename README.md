@@ -1,14 +1,39 @@
 # RepoDNA — Developer Repository Intelligence Platform
 
 [![CI](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml/badge.svg)](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.8.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
+[![Release](https://img.shields.io/badge/release-v0.9.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-**RepoDNA** is an evidence-based repository intelligence and code architecture platform for local source directories and public GitHub repositories.
+**RepoDNA** is an evidence-based repository intelligence and live architecture platform for local source directories and public GitHub repositories.
 
-Built for AI coding agents, software architects, and engineering teams, RepoDNA combines deep Tree-sitter AST symbol indexing, deterministic cross-module reference tracing, architectural guardrails, graph-theoretic refactoring advisory, and cryptographic evidence citations with a precision intelligence workstation.
+Built for AI coding agents, software architects, and engineering teams, RepoDNA combines a real-time **Live Architecture Engine**, a persistent SQLite WAL **Performance Engine**, deep Tree-sitter AST symbol indexing, deterministic cross-module reference tracing, architectural guardrails, graph-theoretic refactoring advisory, and cryptographic evidence citations inside a local-first workstation.
+
+---
+
+## Live Architecture Engine (v0.9.0 Release)
+
+RepoDNA v0.9.0 introduces an opt-in, local-first, zero-execution **Live Architecture Engine** that continuously tracks working-tree architectural drift, circular dependencies, contract violations, and dependency graph updates as you save files — without ever executing target repository code or leaving loopback:
+
+| Live Workstation & New Cycle Alert (1920px) | Stable Incremental Graph Update (1920px) | Advanced Live Diagnostics (1440px) |
+| :---: | :---: | :---: |
+| ![Live Cycle Alert](./docs/design/after/live-new-cycle-alert-1920.png) | ![Live Graph Update](./docs/design/after/live-graph-update-1920.png) | ![Live Diagnostics](./docs/design/after/live-advanced-diagnostics-1440.png) |
+
+| Resolved Timeline & Turkish (`TR`, 1366px) | Honest Paused / Stale Tablet View (768px) | Responsive Mobile Live View (390px) |
+| :---: | :---: | :---: |
+| ![Live Turkish](./docs/design/after/live-turkish-1366.png) | ![Live Paused Tablet](./docs/design/after/live-paused-tablet-768.png) | ![Live Mobile](./docs/design/after/live-mobile-390.png) |
+
+### Live Architecture Engine Core Capabilities
+- **Cross-Platform Native Watching & Resilient Fallback**: Uses `watchfiles` (Rust `notify`: `ReadDirectoryChangesW` on Windows, `inotify` on Linux, `FSEvents` on macOS) with an automatic pure-Python polling fallback, bounded exponential backoff recovery, and strict repository boundary / symlink / Windows NTFS junction / self-event prevention (`repodna.live`).
+- **Authoritative Freshness & Single-In-Flight Scheduling**: Filesystem events are coalesced via debounce (`300 ms`) + anti-starvation ceiling (`2,000 ms`) and verified against SHA-256 file manifests, resolver/workspace config hashes, and read-only Git status. Mid-analysis edits reject stale snapshots (`analysis_superseded`) cleanly so outdated graphs are never published as `VERIFIED_CURRENT`.
+- **Typed SSE Event Protocol & Loopback Security**: Versioned Server-Sent Events (`GET /api/live/sessions/{id}/events`) with `Last-Event-ID` replay, explicit `stream_reset` on replay gap or slow-subscriber backpressure, recursive raw-source/secret redaction, FastAPI lifespan graceful shutdown, and `loopback_security_middleware` blocking DNS rebinding (`Host`) and untrusted `Origin` CSRF.
+- **Stable Incremental Graph & Live Guardian Alerts**: React Flow preserves existing node positions and user viewport/zoom during live updates (no jarring `fitView` resets). Deduplicated live alerts distinguish `ACTIVE`, `ACKNOWLEDGED` (`is_underlying_issue_present=true`), `RESOLVED`, and coverage-drop `UNKNOWN` states.
+- **CLI Watch & 27 Read-Only MCP Tools**: Run `repodna watch . --format table|jsonl` in terminals/pipelines, and let AI agents query live state across processes via 4 new read-only MCP tools (`repodna_live_status`, `repodna_live_changes`, `repodna_live_alerts`, `repodna_live_context`) backed by PID-verified SQLite WAL persistence (`27` MCP tools total).
+- **Verified Empirical Live Benchmarks** (full methodology & raw JSON in [`docs/live/BENCHMARKS.md`](./docs/live/BENCHMARKS.md)):
+  - **5-Minute Native Idle Overhead**: **`0.11%`** of 1 logical core (`0.33 s` CPU / `300 s`), `+0.07 MB` RSS, `0` leaked threads/handles.
+  - **30-Minute Continuous Soak (`60` real edits)**: `60/60` converged (`0` failures), **`0.83%`** avg CPU, `+2.67 MB` bounded RSS, `1 -> 3 -> 1` threads.
+  - **End-to-End Save-to-SSE P95 Latency**: `738.5 ms` (`psf/requests`), `770.4 ms` (`go-chi/chi`), `898.4 ms` (`pallets/flask`), `901.2 ms` (`BurntSushi/ripgrep`), `914.0 ms` (`expressjs/express`), `915.0 ms` (`RepoDNA`), and **`1,726.9 ms`** on large TypeScript monorepo **`colinhacks/zod`** (632 files / 124,255 LOC).
 
 ---
 

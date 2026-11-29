@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 import os
@@ -10,15 +11,17 @@ import subprocess
 import threading
 import time
 import uuid
+from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from repodna import __version__
@@ -59,6 +62,17 @@ from repodna.history.models import (
     TimelineResult,
 )
 from repodna.history.timeline import TimelineEngine
+from repodna.live import (
+    AlertStatus,
+    LiveAlert,
+    LiveAlertsResponse,
+    LiveSessionCreateRequest,
+    LiveSessionInfo,
+    LiveTimelineResponse,
+    format_sse_event,
+    format_sse_heartbeat,
+    get_live_session_manager,
+)
 from repodna.parsers.treesitter_parser import get_parser_engine_summary
 from repodna.passport.generator import (
     generate_repository_passport,
@@ -91,10 +105,33 @@ from repodna.security.validators import (
 
 logger = logging.getLogger("repodna.api")
 
+_LOOPBACK_ORIGIN_RE = re.compile(r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$", re.IGNORECASE)
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]", "testserver"})
+
+
+def _extract_host_without_port(host_header: str) -> str:
+    cleaned = host_header.strip().lower()
+    if cleaned.startswith("["):
+        end = cleaned.find("]")
+        return cleaned[: end + 1] if end != -1 else cleaned
+    return cleaned.split(":", 1)[0]
+
+
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    mgr = get_live_session_manager()
+    mgr.set_snapshot_published_hook(_store_result)
+    try:
+        yield
+    finally:
+        mgr.shutdown_all(timeout_per_session=3.0)
+
+
 app = FastAPI(
     title="RepoDNA API",
-    description="Developer Repository Intelligence Platform — Static AST Dependency Graph & Explainable Architecture Health API.",
+    description="Developer Repository Intelligence Platform — Static AST Dependency Graph, Live Architecture Engine & Explainable Health API.",
     version=__version__,
+    lifespan=_app_lifespan,
 )
 
 
@@ -108,12 +145,47 @@ def security_validation_error_handler(
     )
 
 
+@app.middleware("http")
+async def loopback_security_middleware(request: Request, call_next: Any) -> Response:
+    """
+    Protect local-first API against DNS rebinding and cross-origin CSRF attacks.
+    Validates Host header against loopback names and Origin header (when sent by browsers)
+    against explicit loopback origins. CLI / local non-browser clients without Origin remain allowed.
+    """
+    host_hdr = request.headers.get("host", "")
+    if host_hdr:
+        host_name = _extract_host_without_port(host_hdr)
+        if host_name not in _LOOPBACK_HOSTS:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "code": "FORBIDDEN_HOST",
+                    "message": "Untrusted Host header rejected by loopback security policy.",
+                },
+            )
+
+    origin_hdr = request.headers.get("origin")
+    if origin_hdr:
+        extra_raw = os.environ.get("REPODNA_ALLOWED_ORIGINS", "")
+        extra_allowed = {o.strip() for o in extra_raw.split(",") if o.strip()}
+        if not _LOOPBACK_ORIGIN_RE.match(origin_hdr) and origin_hdr not in extra_allowed:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "code": "FORBIDDEN_ORIGIN",
+                    "message": "Cross-origin requests from untrusted origins are blocked.",
+                },
+            )
+
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$",
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type", "Last-Event-ID", "Accept", "Cache-Control"],
 )
 
 # In-memory bounded job & result store
@@ -1777,3 +1849,301 @@ def get_analysis_performance_endpoint(analysis_id: str) -> dict[str, Any]:
         "performance": perf.model_dump(mode="json"),
         "cache_stats": get_performance_cache().get_stats().model_dump(mode="json"),
     }
+
+
+# -----------------------------------------------------------------------------
+# Live Architecture Engine REST & SSE Endpoints (v0.9.0)
+# -----------------------------------------------------------------------------
+
+
+@app.post("/api/live/sessions", response_model=LiveSessionInfo, status_code=201)
+def create_live_session_endpoint(request: LiveSessionCreateRequest) -> LiveSessionInfo:
+    """Start an opt-in local Live Architecture monitoring session."""
+    mgr = get_live_session_manager()
+    mgr.set_snapshot_published_hook(_store_result)
+    try:
+        session = mgr.create_session(request, wait_initial_seconds=0.0)
+        return session.get_info()
+    except SecurityValidationError as exc:
+        status_code = 429 if exc.code == "MAX_LIVE_SESSIONS_REACHED" else 400
+        raise HTTPException(
+            status_code=status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+
+
+@app.get("/api/live/sessions", response_model=list[LiveSessionInfo])
+def list_live_sessions_endpoint() -> list[LiveSessionInfo]:
+    """List active and recently stopped live monitoring sessions."""
+    return get_live_session_manager().list_sessions()
+
+
+@app.get("/api/live/sessions/{session_id}", response_model=LiveSessionInfo)
+def get_live_session_endpoint(session_id: str) -> LiveSessionInfo:
+    """Retrieve authoritative status, freshness, and diagnostics for a live session."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    return sess.get_info()
+
+
+@app.get("/api/live/sessions/{session_id}/snapshot")
+def get_live_session_snapshot_endpoint(session_id: str) -> dict[str, Any]:
+    """Return the latest verified AnalysisResult for a live session along with honest freshness metadata."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    analysis, freshness, snap_id = sess.get_latest_snapshot()
+    info = sess.get_info()
+    if analysis is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "LIVE_SNAPSHOT_NOT_READY",
+                "message": f"Initial verified analysis for session '{session_id}' is still in progress.",
+                "state": info.state.value,
+                "freshness": freshness.value,
+            },
+        )
+    return {
+        "session_id": session_id,
+        "session_generation": info.session_generation,
+        "state": info.state.value,
+        "freshness": freshness.value,
+        "snapshot_identity": snap_id,
+        "published_change_generation": info.published_change_generation,
+        "latest_observed_change_generation": info.latest_observed_change_generation,
+        "analysis": analysis.model_dump(mode="json"),
+    }
+
+
+@app.post("/api/live/sessions/{session_id}/pause", response_model=LiveSessionInfo)
+def pause_live_session_endpoint(session_id: str) -> LiveSessionInfo:
+    """Pause filesystem monitoring and mark session freshness as STALE."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    return sess.pause()
+
+
+@app.post("/api/live/sessions/{session_id}/resume", response_model=LiveSessionInfo)
+def resume_live_session_endpoint(session_id: str) -> LiveSessionInfo:
+    """Resume a paused live session and trigger immediate SHA-256 reconciliation."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    return sess.resume()
+
+
+@app.post("/api/live/sessions/{session_id}/reconcile", response_model=LiveSessionInfo)
+def reconcile_live_session_endpoint(session_id: str) -> LiveSessionInfo:
+    """Trigger an explicit authoritative content-verified workspace reconciliation."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    return sess.request_reconcile(reason="manual_api_reconcile")
+
+
+@app.delete("/api/live/sessions/{session_id}", response_model=LiveSessionInfo)
+def delete_live_session_endpoint(session_id: str) -> LiveSessionInfo:
+    """Stop a live session and release all watcher threads, handles, and subscribers."""
+    info = get_live_session_manager().stop_session(session_id)
+    if info is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    return info
+
+
+@app.get("/api/live/sessions/{session_id}/history", response_model=LiveTimelineResponse)
+def get_live_session_history_endpoint(
+    session_id: str,
+    limit: int = Query(default=50, ge=1, le=500),
+) -> LiveTimelineResponse:
+    """Return bounded working-tree live change timeline (distinct from Git Time Machine)."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    entries = sess.get_history(limit=limit)
+    total_cnt, _ = sess.history_store.stats()
+    return LiveTimelineResponse(
+        session_id=session_id,
+        workspace_identity=sess.workspace_identity,
+        total_entries=total_cnt,
+        max_entries=sess.history_store.max_entries,
+        entries=entries,
+    )
+
+
+@app.delete("/api/live/sessions/{session_id}/history")
+def clear_live_session_history_endpoint(session_id: str) -> dict[str, Any]:
+    """User-controlled clear of bounded working-tree live timeline entries."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    cleared = sess.clear_history()
+    return {"cleared": True, "session_id": session_id, "deleted_entries": cleared}
+
+
+@app.get("/api/live/sessions/{session_id}/alerts", response_model=LiveAlertsResponse)
+def get_live_session_alerts_endpoint(
+    session_id: str,
+    status: str | None = Query(default=None),
+) -> LiveAlertsResponse:
+    """List deduplicated live architectural and operational alerts for a session."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    all_alerts = sess.get_alerts()
+    filtered = all_alerts
+    if status:
+        try:
+            st_enum = AlertStatus(status.upper())
+            filtered = [a for a in all_alerts if a.status == st_enum]
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "INVALID_ALERT_STATUS", "message": f"Invalid alert status '{status}'."},
+            ) from exc
+
+    return LiveAlertsResponse(
+        session_id=session_id,
+        workspace_identity=sess.workspace_identity,
+        active_count=sum(1 for a in all_alerts if a.status == AlertStatus.ACTIVE),
+        acknowledged_count=sum(1 for a in all_alerts if a.status == AlertStatus.ACKNOWLEDGED),
+        resolved_count=sum(1 for a in all_alerts if a.status == AlertStatus.RESOLVED),
+        unknown_count=sum(1 for a in all_alerts if a.status == AlertStatus.UNKNOWN),
+        alerts=filtered,
+    )
+
+
+@app.post("/api/live/sessions/{session_id}/alerts/{alert_id}/acknowledge", response_model=LiveAlert)
+def acknowledge_live_alert_endpoint(session_id: str, alert_id: str) -> LiveAlert:
+    """Acknowledge a live alert without falsifying the underlying architectural issue status."""
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+    updated = sess.acknowledge_alert(alert_id)
+    if updated is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_ALERT_NOT_FOUND", "message": f"Alert '{alert_id}' not found."},
+        )
+    return updated
+
+
+@app.get("/api/live/sessions/{session_id}/events")
+async def stream_live_session_events_endpoint(
+    session_id: str,
+    request: Request,
+    last_event_id_header: str | None = Header(default=None, alias="Last-Event-ID"),
+    last_event_id_query: str | None = Query(default=None, alias="last_event_id"),
+    heartbeat_seconds: float = Query(default=15.0, ge=1.0, le=60.0),
+) -> StreamingResponse:
+    """
+    Server-Sent Events (`text/event-stream`) stream for a live architecture session.
+
+    Supports:
+    - `Last-Event-ID` replay from bounded ring buffer
+    - Explicit `stream_reset` event with authoritative session state on replay gap or slow-client overflow
+    - Periodic `: heartbeat` comments
+    - Clean per-client unsubscribe on browser disconnect without stopping the live session
+    """
+    sess = get_live_session_manager().get_session(session_id)
+    if sess is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "LIVE_SESSION_NOT_FOUND", "message": f"Live session '{session_id}' not found."},
+        )
+
+    effective_last_id = last_event_id_header or last_event_id_query
+    loop = asyncio.get_running_loop()
+    sub_id, q, replayed, needs_reset, reset_reason = sess.event_bus.subscribe_async(
+        loop, last_event_id=effective_last_id
+    )
+
+    async def event_generator() -> AsyncIterator[str]:
+        last_sent_seq = 0
+        try:
+            yield "retry: 2000\n\n"
+            if needs_reset:
+                info_dict = sess.get_info().model_dump(mode="json")
+                reset_env = sess.event_bus.build_stream_reset_envelope(
+                    reason=reset_reason or "resync_required",
+                    authoritative_state=info_dict,
+                    snapshot_identity=info_dict.get("last_verified_snapshot_identity"),
+                )
+                last_sent_seq = reset_env.sequence
+                yield format_sse_event(reset_env)
+            else:
+                for ev in replayed:
+                    last_sent_seq = max(last_sent_seq, ev.sequence)
+                    yield format_sse_event(ev)
+
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    item = await asyncio.wait_for(q.get(), timeout=heartbeat_seconds)
+                except TimeoutError:
+                    if await request.is_disconnected():
+                        break
+                    yield format_sse_heartbeat()
+                    continue
+
+                if item is None:
+                    break
+                if item.event_type.value == "stream_reset":
+                    info_dict = sess.get_info().model_dump(mode="json")
+                    enriched = item.model_copy(
+                        update={"payload": {**item.payload, "session": info_dict}}
+                    )
+                    last_sent_seq = max(last_sent_seq, enriched.sequence)
+                    yield format_sse_event(enriched)
+                    continue
+                if item.sequence <= last_sent_seq:
+                    continue
+                last_sent_seq = item.sequence
+                yield format_sse_event(item)
+        except asyncio.CancelledError:
+            raise
+        finally:
+            sess.event_bus.unsubscribe_async(sub_id)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
