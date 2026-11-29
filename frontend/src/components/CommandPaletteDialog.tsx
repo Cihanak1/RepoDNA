@@ -29,6 +29,7 @@ interface CommandPaletteDialogProps {
   onSwitchTab: (
     tab:
       | 'studio'
+      | 'live'
       | 'intelligence'
       | 'report'
       | 'guardian'

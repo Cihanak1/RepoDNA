@@ -535,5 +535,83 @@
     "fallbackPrefix": "Fallback:",
     "workersShort": "{{count}}w",
     "visibleEdgesDisclosure": "Showing {{visible}} / {{total}} edges (compact)"
+  },
+  "live": {
+    "tabLabel": "Live",
+    "title": "Live Architecture Engine",
+    "optInSubtitle": "Opt-in continuous monitoring of your local working tree with SHA-256 verification.",
+    "localOnlyNotice": "Select a local repository directory to enable Live Architecture monitoring.",
+    "startWatch": "Start Watch",
+    "starting": "Starting…",
+    "pause": "Pause",
+    "resume": "Resume",
+    "reconcileNow": "Reconcile",
+    "stopWatch": "Stop Watch",
+    "forcePolling": "Polling fallback",
+    "freshnessLabel": "Freshness",
+    "summarySection": "Live session summary",
+    "watchStateLabel": "Watch Status",
+    "notStarted": "Monitoring disabled (opt-in)",
+    "lastVerifiedLabel": "Last Verified Update",
+    "noSnapshotYet": "Waiting for initial snapshot",
+    "lastDeltaLabel": "Latest Architectural Delta",
+    "noChangesYet": "No working-tree changes observed yet.",
+    "activeRisksLabel": "Active Risks",
+    "reviewAlertsBelow": "Review active alerts below",
+    "noActiveRisks": "No new architectural risks",
+    "pausedFreshnessWarning": "Live monitoring is paused. Working-tree edits made while paused are not reflected until you resume and reconcile.",
+    "degradedPrefix": "Degraded mode",
+    "timelineTitle": "Live Working-Tree Timeline",
+    "clearHistory": "Clear",
+    "timelineEmpty": "Start live watch to record working-tree architectural deltas separately from Git history.",
+    "filesShort": "file(s)",
+    "snapshotUnavailable": "snapshot evicted",
+    "cyclesLabel": "cycle(s)",
+    "symbolsLabel": "public symbol(s)",
+    "alertsTitle": "Live Guardian Alerts",
+    "filterAlerts": "Filter live alerts",
+    "alertsEmpty": "No alerts match the current filter.",
+    "acknowledge": "Acknowledge",
+    "acknowledgedStillPresent": "Acknowledged — underlying architectural issue is still present until resolved.",
+    "confidenceLabel": "Confidence",
+    "evidenceLabel": "Evidence",
+    "selectedNodeRemoved": "Previously selected module '{{fileId}}' was removed in the latest working-tree update.",
+    "status": {
+      "OFF": "OFF",
+      "WATCHING": "WATCHING",
+      "UPDATING": "UPDATING",
+      "PAUSED": "PAUSED",
+      "STALE": "STALE",
+      "DEGRADED": "DEGRADED"
+    },
+    "freshness": {
+      "VERIFIED_CURRENT": "Verified Current",
+      "CHANGE_PENDING": "Changes Pending",
+      "ANALYZING": "Analyzing",
+      "STALE": "Stale",
+      "UNKNOWN": "Unknown",
+      "DEGRADED": "Degraded"
+    },
+    "connection": {
+      "disconnected": "Stream Off",
+      "connecting": "Connecting…",
+      "connected": "Stream Open",
+      "reconnecting": "Reconnecting…",
+      "error": "Stream Error"
+    },
+    "alertFilter": {
+      "ALL": "All",
+      "ACTIVE": "Active",
+      "ACKNOWLEDGED": "Ack",
+      "RESOLVED": "Resolved"
+    },
+    "diag": {
+      "backend": "Observer",
+      "pendingFiles": "Pending Queue",
+      "phase": "Last Phase",
+      "reuseRatio": "Reused / Parsed",
+      "generation": "Generation",
+      "batchesReconciles": "Batches / Reconciles"
+    }
   }
 }
