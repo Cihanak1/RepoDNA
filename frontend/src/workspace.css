@@ -88,7 +88,7 @@ dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
  .workspace-panels[data-mobile=inspector] > .graph-workspace,.workspace-panels[data-mobile=inspector] > aside:first-child { display:none; }
  .workspace-panels[data-mobile=files] > aside:first-child,.workspace-panels[data-mobile=inspector] > aside:last-child { display:flex; }
  .summary-strip > :nth-child(3),.summary-strip > :nth-child(5) { display:none; }
- .app-header nav { flex:1; }
+ .app-header nav { flex:1 1 100%; width:100%; }
  .launchpad-options { grid-template-columns:1fr; }
  .launchpad-options article,.launchpad-options article:first-child { padding:16px 0; border:0; border-bottom:1px solid var(--border-subtle); }
 }
