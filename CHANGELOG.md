@@ -4,6 +4,40 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-11-29
+
+### Added
+- **Live Architecture Engine (`repodna.live`)**:
+  - Domain models and strict lifecycle state machine (`STARTING`, `WATCHING`, `DEBOUNCING`, `ANALYZING`, `PAUSED`, `DEGRADED`, `STOPPING`, `STOPPED`, `FAILED`) separating `workspace_identity`, `session_id` + `session_generation`, and v0.8.0 `snapshot_identity`, plus honest `FreshnessLevel` (`VERIFIED_CURRENT`, `CHANGE_PENDING`, `ANALYZING`, `STALE`, `DEGRADED`, `UNKNOWN`).
+  - Cross-platform filesystem observation (`NativeWatchfilesObserver` powered by `watchfiles` / Rust `notify` with `ReadDirectoryChangesW`, `inotify`, and `FSEvents`, plus stdlib `PollingFilesystemObserver` fallback and `ResilientObserver` supervisor with bounded exponential backoff and automatic degraded polling fallback).
+  - Strict repository boundary, symlink, Windows NTFS junction (`os.path.isjunction`), traversal, IDE scratch/atomic-save, and self-event loop prevention (`LivePathFilter`), with targeted Git metadata watching (`.git/HEAD`, `.git/index`, `.git/packed-refs`, `.git/refs/heads/*`, external Git worktree gitdirs) while suppressing `.git/objects/*` and `.git/*.lock` storms.
+  - Bounded `EventCoordinator` with deterministic coalescing (`CREATED -> DELETED` no-op, atomic-save rename collapse, `CONFIG_CHANGED` escalation), configurable debounce (`300 ms`) + anti-starvation ceiling (`max_batch_wait_ms=2000 ms`), and non-silent queue overflow reconciliation (`max_pending_events=4096`).
+  - Authoritative SHA-256 `ReconciliationEngine` reusing v0.8.0 parallel hashing, ordered resolver/workspace config fingerprints, and single-call `_fast_git_state()` so watcher hints never become authoritative truth.
+  - `LiveDiffEngine` computing live structural deltas (verified SHA-256 vs candidate heuristic renames, added/removed modules & edges, public symbol changes, new/resolved cycles, contract violations, health deltas, `has_architectural_changes`) with AST coverage-drop guards preventing false cycle resolutions.
+  - `LiveAlertManager` with deterministic alert IDs, deduplication, honest `ACKNOWLEDGED` semantics (`is_underlying_issue_present=True`), operational degradation alerts, and coverage-drop `UNKNOWN` transitions.
+  - `LiveHistoryStore` & `LiveStatePersistence` backed by a dedicated SQLite WAL database (`repodna_live_state.sqlite3`) in the user's OS cache directory outside watched repositories, enforcing count/byte caps (`200` entries / `8 MB`), reusing v0.8.0 cross-process RW locking and `classify_sqlite_error` corruption quarantine vs transient contention handling, and verifying OS PID liveness + periodic 30-second heartbeats for cross-process MCP readers.
+  - `LiveEventBus` with generation-scoped monotonic event IDs (`<session_generation>:<sequence>`), bounded replay ring (`500`), `Last-Event-ID` replay, explicit `stream_reset` signaling on replay gap or slow-subscriber queue overflow (`256`), and recursive secret/raw-source key stripping + `64 KB` payload cap.
+  - Single-in-flight, generation-aware `LiveSession` scheduler rejecting superseded in-flight results cleanly without stale publication, and bounded `LiveSessionManager` (max `4` concurrent local sessions, canonical workspace deduplication, home-directory watch block, remote URL block, abandoned idle reaping).
+- **Live REST API, SSE & Loopback Security (`repodna.api.app`)**:
+  - FastAPI `@asynccontextmanager` lifespan gracefully shutting down all active live sessions and watcher threads on server exit.
+  - `loopback_security_middleware` blocking DNS rebinding (`Host` validation -> `403 FORBIDDEN_HOST`) and cross-origin CSRF (`Origin` validation -> `403 FORBIDDEN_ORIGIN`), replacing wildcard CORS with an explicit loopback regex.
+  - Endpoints: `POST/GET /api/live/sessions`, `GET/DELETE /api/live/sessions/{id}`, `GET /api/live/sessions/{id}/snapshot`, `POST /api/live/sessions/{id}/pause|resume|reconcile`, `GET/DELETE /api/live/sessions/{id}/history`, `GET /api/live/sessions/{id}/alerts`, `POST /api/live/sessions/{id}/alerts/{aid}/acknowledge`, and `GET /api/live/sessions/{id}/events` (`text/event-stream`).
+- **Live CLI & Extended Read-Only MCP Suite (27 Tools Total)**:
+  - `repodna watch [target]` supporting `--debounce-ms`, `--max-wait-ms`, `--workers`, `--format {table,jsonl}`, `--polling`, `--reconcile-interval`, `--max-files`, `--timeout`, `--no-cache`, `--duration`, `--max-events`, clean `Ctrl+C` teardown, and strict stdout JSONL cleanliness.
+  - 4 new read-only cross-process MCP tools: `repodna_live_status`, `repodna_live_changes`, `repodna_live_alerts`, and `repodna_live_context` (preserving all 23 existing tools).
+- **Frontend Live Architecture Workstation & Stable Graph Updates**:
+  - Dedicated `Live` tab (`LiveWorkstationView.tsx`) with Simple/Advanced progressive disclosure, honest Freshness/Connection badges, Pause/Resume/Reconcile/Stop controls, Live Working-Tree Timeline (distinct from Git Time Machine), deduplicated Live Guardian Alerts with honest Acknowledge, full TR/EN localization, `aria-live="polite"` status announcements, and Command Palette integration.
+  - Sequence-guarded `LiveEventStreamManager` (`frontend/src/utils/liveStream.ts`) handling `Last-Event-ID`, exponential backoff reconnection, and `stream_reset` REST resync.
+  - Stable incremental graph layout (`mergeIncrementalBaseLayout`) preserving existing React Flow node positions and user viewport/zoom without live `fitView` resets, with reduced-motion-safe node change highlighting.
+- **Verification, Benchmarks & Documentation**:
+  - Unit, real-filesystem integration, adversarial concurrency, differential semantic equivalence (`test_live_differential.py`), frontend Vitest (`live-workstation.test.tsx`), and real-browser Playwright E2E (`frontend/e2e/live-architecture.spec.ts` passing Chromium + Edge with 0 critical/serious Axe WCAG violations and 5-viewport screenshots).
+  - 7-repository live latency/burst benchmark suite (`benchmarks/run_v09_live_benchmarks.py`), 5-minute native idle test (`0.11%` of 1 core), and 30-minute soak verification.
+  - Complete live architecture documentation under `docs/live/` (`BASELINE.md`, `RESEARCH.md`, `ARCHITECTURE.md`, `EVENT-PROTOCOL.md`, `SESSION-LIFECYCLE.md`, `FRESHNESS.md`, `SECURITY.md`, `FAILURE-MODES.md`, `BENCHMARKS.md`, `VALIDATION.md`, `RELEASE-GATE.md`) and `docs/design/ADR-004-LIVE-ARCHITECTURE-ENGINE.md`.
+
+### Changed
+- Added explicit `watchfiles>=1.0.0` runtime dependency in `pyproject.toml`.
+- Fixed tablet (`768px`) header navigation wrapping in `frontend/src/workspace.css` so multi-tab navigation stays cleanly aligned horizontally.
+
 ## [0.8.0] - 2026-11-29
 
 ### Added
