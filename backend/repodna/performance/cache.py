@@ -1127,6 +1127,105 @@ class PersistentPerformanceCache:
                 pass
 
     # -------------------------------------------------------------------------
+    # Layer 2B: Deep Code Intelligence Quality Reports (v0.10.0)
+    # -------------------------------------------------------------------------
+
+    def _ensure_quality_table(self, conn: sqlite3.Connection) -> None:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS quality_reports (
+                quality_key TEXT PRIMARY KEY,
+                repo_identity TEXT NOT NULL,
+                snapshot_identity TEXT NOT NULL,
+                ruleset_fingerprint TEXT NOT NULL,
+                payload_compressed BLOB NOT NULL,
+                payload_sha256 TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                last_accessed REAL NOT NULL
+            );
+            """
+        )
+
+    def get_quality_report(self, quality_key: str) -> str | None:
+        """Lookup a cached serialized QualityReport JSON with bounded zlib + SHA-256 verification."""
+        if self._disabled:
+            return None
+        try:
+            with self._open_coordinated_connection() as conn:
+                self._ensure_quality_table(conn)
+                row = conn.execute(
+                    "SELECT payload_compressed, payload_sha256 FROM quality_reports WHERE quality_key = ?;",
+                    (quality_key,),
+                ).fetchone()
+                if row is None:
+                    return None
+                blob, expected_sha = row
+                decoded = _decompress_json(
+                    blob, expected_sha, max_decompressed_bytes=MAX_BRAIN_ARTIFACT_DECOMPRESSED_BYTES
+                )
+                if decoded is None:
+                    conn.execute("BEGIN IMMEDIATE;")
+                    conn.execute("DELETE FROM quality_reports WHERE quality_key = ?;", (quality_key,))
+                    conn.execute("COMMIT;")
+                    self._corrupted_recovered += 1
+                    return None
+                return decoded
+        except Exception:
+            return None
+
+    def put_quality_report(
+        self,
+        *,
+        quality_key: str,
+        repo_identity: str,
+        snapshot_identity: str,
+        ruleset_fingerprint: str,
+        payload_json: str,
+    ) -> bool:
+        """Persist a compressed QualityReport JSON keyed by snapshot + grammar + ruleset fingerprint."""
+        if self._disabled:
+            return False
+        try:
+            compressed, sha256 = _compress_json(payload_json)
+            now = time.time()
+            with self._open_coordinated_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE;")
+                self._ensure_quality_table(conn)
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO quality_reports (
+                        quality_key, repo_identity, snapshot_identity, ruleset_fingerprint,
+                        payload_compressed, payload_sha256, size_bytes, last_accessed
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        quality_key,
+                        repo_identity,
+                        snapshot_identity,
+                        ruleset_fingerprint,
+                        compressed,
+                        sha256,
+                        len(compressed),
+                        now,
+                    ),
+                )
+                # Keep bounded quality report history (max 64 cached quality reports)
+                conn.execute(
+                    """
+                    DELETE FROM quality_reports
+                    WHERE quality_key NOT IN (
+                        SELECT quality_key FROM quality_reports
+                        ORDER BY last_accessed DESC
+                        LIMIT 64
+                    );
+                    """
+                )
+                conn.execute("COMMIT;")
+            return True
+        except Exception:
+            return False
+
+    # -------------------------------------------------------------------------
     # Quota, Lifecycle, Stats & Maintenance
     # -------------------------------------------------------------------------
 
