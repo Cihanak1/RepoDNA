@@ -15,6 +15,11 @@ from repodna.brain.models import (
     SymbolKind,
     SymbolReference,
 )
+from repodna.brain.multilang_extractors import (
+    extract_c_cpp_symbols,
+    extract_csharp_symbols,
+    extract_java_symbols,
+)
 from repodna.parsers.base import detect_language
 from repodna.parsers.treesitter_parser import (
     _TS_PARSERS,
@@ -96,6 +101,22 @@ class DeepSymbolExtractor:
             return cls._extract_go(norm_path, content, source_bytes, rev, support_lvl)
         elif lang == "Rust":
             return cls._extract_rust(norm_path, content, source_bytes, rev, support_lvl)
+        elif lang == "C#":
+            syms, refs, evs = extract_csharp_symbols(norm_path, content, source_bytes, rev, support_lvl)
+            if syms or refs:
+                return syms, refs, evs
+            return cls._extract_generic(norm_path, content, rev, lang, support_lvl)
+        elif lang == "Java":
+            syms, refs, evs = extract_java_symbols(norm_path, content, source_bytes, rev, support_lvl)
+            if syms or refs:
+                return syms, refs, evs
+            return cls._extract_generic(norm_path, content, rev, lang, support_lvl)
+        elif lang in ("C", "C++", "C/C++ Header", "C++ Header"):
+            pkey = "c" if lang == "C" else "cpp"
+            syms, refs, evs = extract_c_cpp_symbols(norm_path, content, source_bytes, rev, lang, pkey, support_lvl)
+            if syms or refs:
+                return syms, refs, evs
+            return cls._extract_generic(norm_path, content, rev, lang, support_lvl)
         else:
             return cls._extract_generic(norm_path, content, rev, lang, support_lvl)
 
