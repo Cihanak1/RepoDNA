@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -52,7 +53,7 @@ def test_real_mcp_subprocess_stdio_protocol_and_stdout_integrity(tmp_path: Path)
         text=True,
     )
     try:
-        requests = [
+        requests: list[dict[str, Any]] = [
             {
                 "jsonrpc": "2.0",
                 "id": 1,
