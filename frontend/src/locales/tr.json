@@ -507,5 +507,33 @@
     "compareCommits": "Mimariyi Karşılaştır",
     "shallowWarning": "Sığ (shallow) depo algılandı. Geçmiş derinliği sınırlı olabilir.",
     "extractingSnapshot": "Tarihsel mimari anlık görüntüsü çıkarılıyor..."
+  },
+  "performance": {
+    "sectionTitle": "Performans Motoru ve Önbellek",
+    "modeLabel": "Analiz Modu",
+    "modeAuto": "Otomatik (Artımlı)",
+    "modeIncremental": "Artımlı (Incremental)",
+    "modeFull": "Tam Analiz",
+    "useCacheLabel": "Kalıcı SQLite Önbelleği",
+    "workersLabel": "İşçi Sınırı (boş = Otomatik)",
+    "cacheStatsTitle": "Kalıcı Önbellek Depolaması",
+    "cacheEmpty": "Önbellek boş",
+    "clearCacheBtn": "Önbelleği Temizle",
+    "clearingCache": "Temizleniyor…",
+    "cacheCleared": "Önbellek temizlendi ({{count}} kayıt silindi).",
+    "cacheClearFailed": "Önbellek temizlenemedi.",
+    "engineLabel": "Performans Motoru",
+    "modeWarm": "Sıcak Önbellek",
+    "modeInc": "Artımlı",
+    "modeFullBadge": "Tam Tarama",
+    "reusedShort": "{{reused}} önbellek / {{reparsed}} analiz",
+    "cacheHit": "Önbellek İsabeti",
+    "cachePartial": "Kısmi İsabet",
+    "cacheMiss": "Soğuk Başlatma",
+    "cacheBypassed": "Devre Dışı",
+    "cacheRecovered": "Onarıldı",
+    "fallbackPrefix": "Geri Dönüş:",
+    "workersShort": "{{count}} işçi",
+    "visibleEdgesDisclosure": "{{visible}} / {{total}} bağlantı görünür (kompakt)"
   }
 }

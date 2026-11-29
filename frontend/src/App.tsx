@@ -29,6 +29,7 @@ import { TimeMachineWorkstation } from './components/TimeMachineWorkstation';
 import { readPreference, savePreference, type WorkstationMode } from './utils/preferences';
 import { SummaryStrip } from './components/SummaryStrip';
 import type {
+  AnalysisMode,
   AnalysisResult,
   DependencyEdge,
   FileNode,
@@ -58,6 +59,12 @@ export const App: React.FC = () => {
     max_total_size_bytes: 104_857_600,
     timeout_seconds: 60,
   });
+  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>(() =>
+    readPreference<AnalysisMode>('analysisMode', 'auto', (v): v is AnalysisMode => v === 'auto' || v === 'full' || v === 'incremental')
+  );
+  const [useCache, setUseCache] = useState<boolean>(true);
+  const [workers, setWorkers] = useState<number | null>(null);
+  useEffect(() => { savePreference('analysisMode', analysisMode); }, [analysisMode]);
 
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -230,6 +237,9 @@ export const App: React.FC = () => {
         target: activeTarget,
         branch: activeSource === 'github' && branchInput.trim() ? branchInput.trim() : undefined,
         limits,
+        analysis_mode: analysisMode,
+        use_cache: useCache,
+        workers,
       });
 
       setActiveJob(job);
@@ -398,6 +408,12 @@ export const App: React.FC = () => {
         onBranchInputChange={setBranchInput}
         limits={limits}
         onLimitsChange={setLimits}
+        analysisMode={analysisMode}
+        onAnalysisModeChange={setAnalysisMode}
+        useCache={useCache}
+        onUseCacheChange={setUseCache}
+        workers={workers}
+        onWorkersChange={setWorkers}
         onTriggerScan={handleTriggerScan}
         onOpenFolderBrowser={() => setFolderDialogOpen(true)}
         activeJob={activeJob}
@@ -449,6 +465,11 @@ export const App: React.FC = () => {
               {t('header.viewingPreviousSnapshot')}{' '}
               <code className="font-mono text-warning">{scanningTargetLabel}</code> &mdash;{' '}
               {activeJob.phase_message} ({activeJob.progress_percent.toFixed(0)}%)
+              {(activeJob.reused_files || activeJob.reparsed_files) ? (
+                <span className="ml-2 font-mono text-[11px]">
+                  [{t('performance.reusedShort', { reused: activeJob.reused_files ?? 0, reparsed: activeJob.reparsed_files ?? 0 })}]
+                </span>
+              ) : null}
             </span>
           </div>
           <span className="text-[11px] font-mono text-warning shrink-0">

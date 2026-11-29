@@ -49,6 +49,8 @@ from repodna.passport import (
     generate_repository_passport,
     validate_passport_file,
 )
+from repodna.performance.cache import get_performance_cache
+from repodna.performance.models import CacheStatsReport
 from repodna.reports.exporter import export_analysis_to_html, export_analysis_to_json
 from repodna.schemas.models import AnalysisResult, ScanLimits, ScanRequest, SourceType
 from repodna.security.validators import SecurityValidationError
@@ -397,6 +399,24 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     analyze_p.add_argument(
         "--timeout", type=float, default=60.0, help="Scan timeout in seconds (default: 60)."
+    )
+    analyze_p.add_argument(
+        "--mode",
+        choices=["auto", "full", "incremental"],
+        default="auto",
+        help="Analysis strategy: auto (default), full, or incremental.",
+    )
+    analyze_p.add_argument(
+        "--no-cache",
+        action="store_true",
+        default=False,
+        help="Bypass persistent content-addressable cache for this run.",
+    )
+    analyze_p.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="Optional bounded worker limit for parallel file I/O and parsing.",
     )
 
     # 2. diff
@@ -845,6 +865,62 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Automatically open default browser to the Workstation UI.",
     )
 
+    # cache
+    cache_p = sub.add_parser(
+        "cache",
+        help="Inspect and manage the persistent content-addressable performance cache.",
+    )
+    cache_sub = cache_p.add_subparsers(dest="cache_action", required=True)
+    cache_stats_p = cache_sub.add_parser("stats", help="Display persistent cache size, quota, and workspace stats.")
+    cache_stats_p.add_argument(
+        "--format", choices=["table", "json"], default="table", help="Output format (default: table)."
+    )
+    cache_clear_p = cache_sub.add_parser("clear", help="Safely purge global or workspace-scoped cache entries.")
+    cache_clear_p.add_argument(
+        "--workspace",
+        type=str,
+        default=None,
+        help="Optional repo_identity to clear only a single workspace.",
+    )
+    cache_clear_p.add_argument(
+        "--format", choices=["table", "json"], default="table", help="Output format (default: table)."
+    )
+
+    # performance
+    perf_p = sub.add_parser(
+        "performance",
+        help="Run performance diagnostics and inspect incremental/cache telemetry.",
+    )
+    perf_sub = perf_p.add_subparsers(dest="perf_action", required=True)
+    perf_rep_p = perf_sub.add_parser("report", help="Analyze target and print detailed performance diagnostics.")
+    perf_rep_p.add_argument(
+        "target", nargs="?", default=".", help="Repository directory or 'demo' (default: .)."
+    )
+    perf_rep_p.add_argument(
+        "--mode",
+        choices=["auto", "full", "incremental"],
+        default="auto",
+        help="Analysis strategy (default: auto).",
+    )
+    perf_rep_p.add_argument(
+        "--no-cache",
+        action="store_true",
+        default=False,
+        help="Bypass persistent cache for this measurement.",
+    )
+    perf_rep_p.add_argument(
+        "--workers", type=int, default=None, help="Optional worker count cap."
+    )
+    perf_rep_p.add_argument(
+        "--format",
+        choices=["table", "json", "markdown"],
+        default="table",
+        help="Output format (default: table).",
+    )
+    perf_rep_p.add_argument(
+        "-o", "--output", type=str, default=None, help="Optional output file path."
+    )
+
     return parser
 
 
@@ -870,6 +946,9 @@ def main(argv: list[str] | None = None) -> int:
                 target=args.target,
                 branch=args.branch,
                 limits=limits,
+                analysis_mode=args.mode,
+                use_cache=not args.no_cache,
+                workers=args.workers,
             )
             result = run_repository_analysis(req)
         except SecurityValidationError as exc:
@@ -1524,6 +1603,134 @@ def main(argv: list[str] | None = None) -> int:
 
         uvicorn.run("repodna.api.app:app", host=host, port=port, reload=False)
         return 0
+
+    if args.command == "cache":
+        perf_cache = get_performance_cache()
+        if args.cache_action == "stats":
+            perf_stats: CacheStatsReport = perf_cache.get_stats()
+            if args.format == "json":
+                print(perf_stats.model_dump_json(indent=2))
+            else:
+                phys_mb = (perf_stats.physical_disk_bytes or perf_stats.total_size_bytes) / (1024 * 1024)
+                logical_mb = perf_stats.logical_payload_bytes / (1024 * 1024)
+                wal_kb = perf_stats.wal_size_bytes / 1024
+                quota_mb = perf_stats.quota_bytes / (1024 * 1024)
+                lines = [
+                    "=" * 76,
+                    "RepoDNA Persistent Performance Cache — Status",
+                    "=" * 76,
+                    f"Cache Directory      : {perf_stats.cache_dir}",
+                    f"Database File        : {perf_stats.db_path}",
+                    f"Schema Version       : v{perf_stats.schema_version}",
+                    f"File Artifacts (L1)  : {perf_stats.total_file_artifacts:,}",
+                    f"Brain Artifacts (L1) : {perf_stats.total_brain_artifacts:,}",
+                    f"Repo Snapshots (L2)  : {perf_stats.total_repo_snapshots:,}",
+                    f"Tracked Workspaces   : {perf_stats.total_workspaces:,}",
+                    f"Physical Disk / Quota: {phys_mb:.2f} MB / {quota_mb:.1f} MB ({perf_stats.usage_pct:.1f}%) [WAL: {wal_kb:.1f} KB]",
+                    f"Logical Payload Size : {logical_mb:.2f} MB (compressed artifacts)",
+                    f"Recovered Corruptions: {perf_stats.corrupted_entries_recovered}",
+                    "=" * 76,
+                ]
+                print("\n".join(lines))
+            return 0
+
+        if args.cache_action == "clear":
+            clear_res = perf_cache.clear(repo_identity=args.workspace)
+            if args.format == "json":
+                print(json.dumps(clear_res, indent=2))
+            else:
+                print(
+                    f"Cache cleared (scope={clear_res['scope']}, deleted_entries={clear_res['deleted_entries']})."
+                )
+            return 0 if clear_res.get("cleared") else 1
+
+    if args.command == "performance":
+        if args.perf_action == "report":
+            source_type = _detect_source_type(args.target)
+            try:
+                req = ScanRequest(
+                    source_type=source_type,
+                    target=args.target,
+                    analysis_mode=args.mode,
+                    use_cache=not args.no_cache,
+                    workers=args.workers,
+                )
+                analysis = run_repository_analysis(req)
+            except SecurityValidationError as exc:
+                print(f"[SECURITY ERROR] ({exc.code}): {exc.message}", file=sys.stderr)
+                return 2
+            except Exception as exc:
+                print(f"[ERROR] Performance report failed: {exc}", file=sys.stderr)
+                return 1
+
+            cache_stats = get_performance_cache().get_stats()
+            perf = analysis.performance
+            report_payload = {
+                "repo_name": analysis.repo_name,
+                "target": analysis.target_display,
+                "duration_ms": analysis.duration_ms,
+                "total_files": analysis.total_files,
+                "total_lines_code": analysis.total_lines_code,
+                "performance": perf.model_dump(mode="json") if perf else None,
+                "cache_stats": cache_stats.model_dump(mode="json"),
+            }
+            if args.format == "json":
+                output_text = json.dumps(report_payload, indent=2)
+            elif args.format == "markdown":
+                p_mode = perf.analysis_mode_executed if perf else "full"
+                c_stat = perf.cache_status if perf else "miss"
+                reused = perf.reused_files if perf else 0
+                reparsed = perf.reparsed_files if perf else analysis.total_files
+                hit_pct = (perf.cache_hit_ratio * 100.0) if perf else 0.0
+                md_lines = [
+                    f"# RepoDNA Performance Report — {analysis.repo_name}",
+                    "",
+                    f"- **Target:** `{analysis.target_display}`",
+                    f"- **Execution Mode:** `{p_mode}` (requested: `{args.mode}`)",
+                    f"- **Cache Status:** `{c_stat}` ({hit_pct:.1f}% hit ratio)",
+                    f"- **Duration:** `{analysis.duration_ms} ms`",
+                    f"- **Files:** `{analysis.total_files}` total (`{reused}` reused, `{reparsed}` reparsed)",
+                    f"- **Workers:** `{perf.workers_used if perf else 1}` ({perf.parallel_mode if perf else 'sequential'})",
+                ]
+                if perf and perf.fallback_reason:
+                    md_lines.append(f"- **Fallback Reason:** `{perf.fallback_reason}` — {perf.fallback_detail}")
+                output_text = "\n".join(md_lines)
+            else:
+                p_mode = perf.analysis_mode_executed if perf else "full"
+                c_stat = perf.cache_status if perf else "miss"
+                reused = perf.reused_files if perf else 0
+                reparsed = perf.reparsed_files if perf else analysis.total_files
+                hit_pct = (perf.cache_hit_ratio * 100.0) if perf else 0.0
+                tbl_lines = [
+                    "=" * 76,
+                    f"RepoDNA Performance Report — {analysis.repo_name}",
+                    "=" * 76,
+                    f"Execution Mode : {p_mode} (requested: {args.mode})",
+                    f"Cache Status   : {c_stat} ({hit_pct:.1f}% hit ratio)",
+                    f"Duration       : {analysis.duration_ms} ms",
+                    f"Files          : {analysis.total_files:,} total | {reused:,} reused | {reparsed:,} reparsed",
+                    f"Workers        : {perf.workers_used if perf else 1} ({perf.parallel_mode if perf else 'sequential'})",
+                    f"Peak RSS       : {perf.peak_memory_mb if perf else 0.0:.2f} MB",
+                    f"Snapshot ID    : {perf.snapshot_identity if perf else 'N/A'}",
+                ]
+                if perf and perf.fallback_reason:
+                    tbl_lines.append(f"Fallback       : {perf.fallback_reason} ({perf.fallback_detail})")
+                if perf and perf.phase_timings_ms:
+                    tbl_lines.append("-" * 76)
+                    tbl_lines.append("Phase Timings (ms):")
+                    for k, v in perf.phase_timings_ms.items():
+                        tbl_lines.append(f"  - {k:<22}: {v:.2f} ms")
+                tbl_lines.append("=" * 76)
+                output_text = "\n".join(tbl_lines)
+
+            if args.output:
+                out_p = Path(args.output).resolve()
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(output_text, encoding="utf-8")
+                print(f"Performance report written to {out_p}", file=sys.stderr)
+            else:
+                print(output_text)
+            return 0
 
     return 1
 

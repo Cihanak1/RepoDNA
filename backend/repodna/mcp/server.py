@@ -323,32 +323,54 @@ class RepoDNAMCPServer:
             cached_fp, cached_time_iso, cached_dur, cached_res = self._analysis_cache[cache_key]
             if cached_fp == fingerprint:
                 duration_ms = (time.perf_counter() - t0) * 1000.0
+                perf_cached = getattr(cached_res, "performance", None)
                 self._last_cache_report = {
                     "target": repo_str,
                     "cache_hit": True,
+                    "freshness_status": "fresh_memory_cache",
                     "analysis_time_iso": cached_time_iso,
                     "revision": git_rev,
                     "fingerprint": fingerprint[:16],
+                    "snapshot_identity": perf_cached.snapshot_identity if perf_cached else None,
+                    "analysis_mode_executed": "warm_snapshot",
+                    "cache_status": "hit",
+                    "reused_files": cached_res.total_files,
+                    "reparsed_files": 0,
                     "duration_ms": round(duration_ms, 2),
                 }
                 return cached_res
 
-        # Cache miss / stale: Run full analysis
+        # Cache miss / stale in memory: invoke performance engine (persistent SQLite cache + incremental)
         req = ScanRequest(
             source_type=stype,
             target=repo_str,
             limits=ScanLimits(max_files=2500, timeout_seconds=60.0),
+            analysis_mode="full" if force else "auto",
+            use_cache=not force,
         )
         res = run_repository_analysis(req)
         duration_ms = (time.perf_counter() - t0) * 1000.0
         analysis_time_iso = datetime.now(UTC).isoformat()
+        perf = getattr(res, "performance", None)
+        disk_hit = perf is not None and perf.analysis_mode_executed == "warm_snapshot"
         self._analysis_cache[cache_key] = (fingerprint, analysis_time_iso, duration_ms, res)
         self._last_cache_report = {
             "target": repo_str,
             "cache_hit": False,
+            "persistent_cache_hit": bool(disk_hit),
+            "freshness_status": (
+                "fresh_persistent_cache"
+                if disk_hit
+                else ("fresh_incremental" if (perf and perf.analysis_mode_executed == "incremental") else "fresh_full")
+            ),
             "analysis_time_iso": analysis_time_iso,
             "revision": git_rev,
             "fingerprint": fingerprint[:16],
+            "snapshot_identity": perf.snapshot_identity if perf else None,
+            "analysis_mode_executed": perf.analysis_mode_executed if perf else "full",
+            "cache_status": perf.cache_status if perf else "miss",
+            "reused_files": perf.reused_files if perf else 0,
+            "reparsed_files": perf.reparsed_files if perf else res.total_files,
             "duration_ms": round(duration_ms, 2),
         }
         return res
@@ -363,7 +385,20 @@ class RepoDNAMCPServer:
         analysis = self.get_analysis(target, force=force)
         svc = RepositoryIntelligenceService(analysis)
         ov = svc.get_repository_overview()
-        return ov.model_dump_json(indent=2) if format == "json" else ov.summary_text
+        if format == "json":
+            payload = ov.model_dump(mode="json")
+            payload["snapshot_freshness"] = self.get_last_cache_report()
+            return json.dumps(payload, indent=2)
+        report = self.get_last_cache_report()
+        if report:
+            fresh_line = (
+                f"Snapshot: {report.get('snapshot_identity') or report.get('revision', 'unknown')} "
+                f"| Mode: {report.get('analysis_mode_executed', 'full')} "
+                f"| Cache: {report.get('cache_status', 'miss')} "
+                f"({report.get('reused_files', 0)} reused / {report.get('reparsed_files', 0)} reparsed)"
+            )
+            return f"{ov.summary_text}\n{fresh_line}"
+        return ov.summary_text
 
     def tool_architecture_map(
         self, target: str, level: str = "clusters", limit: int = 30, force: bool = False

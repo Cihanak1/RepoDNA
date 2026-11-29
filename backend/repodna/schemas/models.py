@@ -60,6 +60,21 @@ class ScanRequest(BaseModel):
     target: str = Field(min_length=1, max_length=1024, description="Local filesystem path, HTTPS GitHub URL, or 'demo'.")
     branch: str | None = Field(default=None, max_length=128, description="Optional branch/tag for GitHub clone.")
     limits: ScanLimits = Field(default_factory=ScanLimits)
+    analysis_mode: str = Field(
+        default="auto",
+        pattern=r"^(auto|full|incremental)$",
+        description="Analysis execution strategy: 'auto', 'full', or 'incremental'.",
+    )
+    use_cache: bool = Field(
+        default=True,
+        description="Whether to read from and write to the persistent content-addressable cache.",
+    )
+    workers: int | None = Field(
+        default=None,
+        ge=1,
+        le=32,
+        description="Optional bounded worker limit for parallel parsing (None = automatic).",
+    )
 
 
 class ScanProgress(BaseModel):
@@ -73,6 +88,13 @@ class ScanProgress(BaseModel):
     updated_at: datetime
     error_code: str | None = None
     error_message: str | None = None
+    current_phase: str | None = None
+    reused_files: int = 0
+    reparsed_files: int = 0
+    cache_status: str | None = None
+    elapsed_ms: int = 0
+    workers_used: int = 1
+    analysis_mode: str | None = None
 
 
 class UnresolvedReference(BaseModel):
@@ -275,6 +297,34 @@ class GraphMetrics(BaseModel):
     graph_density: float = 0.0
 
 
+class PerformanceMetrics(BaseModel):
+    """Truthful, measured performance telemetry attached to an AnalysisResult."""
+
+    analysis_mode_requested: str = "auto"
+    analysis_mode_executed: str = "full"
+    cache_status: str = "miss"
+    fallback_reason: str | None = None
+    fallback_detail: str | None = None
+    snapshot_identity: str | None = None
+    previous_snapshot_identity: str | None = None
+    total_files: int = 0
+    reused_files: int = 0
+    reparsed_files: int = 0
+    added_files: int = 0
+    modified_files: int = 0
+    deleted_files: int = 0
+    renamed_files: int = 0
+    affected_closure_files: int = 0
+    cache_hits: int = 0
+    cache_misses: int = 0
+    cache_hit_ratio: float = 0.0
+    workers_requested: int = 1
+    workers_used: int = 1
+    parallel_mode: str = "sequential"
+    phase_timings_ms: dict[str, float] = Field(default_factory=dict)
+    peak_memory_mb: float = 0.0
+
+
 class AnalysisResult(BaseModel):
     analysis_id: str
     repo_name: str
@@ -295,3 +345,4 @@ class AnalysisResult(BaseModel):
     health_report: ArchitectureHealthReport
     git_insights: GitInsights
     transparency: TransparencyReport
+    performance: PerformanceMetrics | None = None

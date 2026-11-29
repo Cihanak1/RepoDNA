@@ -1,0 +1,157 @@
+{
+  "generated_at": "2026-11-28T22:50:06.585793+00:00",
+  "repodna_version": "0.7.0",
+  "platform": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "cpu_count": 16
+  },
+  "repositories": [
+    {
+      "name": "RepoDNA",
+      "license": "MIT",
+      "language": "Python/TypeScript",
+      "commit_sha": "ca0edc2837935a3561beef4c5d703db2ba3e7116",
+      "status": "ok",
+      "scale": {
+        "total_files": 198,
+        "total_loc": 43659,
+        "graph_nodes": 198,
+        "graph_edges": 524,
+        "scc_count": 0,
+        "cycle_count": 0,
+        "ast_loc_coverage_pct": 91.2,
+        "indexed_symbols": 1095,
+        "total_references": 14191,
+        "verified_references": 1844,
+        "candidate_references": 964,
+        "unresolved_references": 11383,
+        "json_bytes": 372672
+      },
+      "timings_sec": {
+        "core_scan_wall": 0.682,
+        "core_scan_cpu": 0.4844,
+        "symbol_extract_wall": 0.9262,
+        "symbol_extract_cpu": 0.8594,
+        "reference_resolve_wall": 6.3697,
+        "reference_resolve_cpu": 6.1406,
+        "brain_index_total_wall": 7.2959,
+        "end_to_end_wall": 7.9779,
+        "retrieval_init_wall": 0.0057,
+        "json_serialize_wall": 0.0013
+      },
+      "search_latency_ms": {
+        "p50": 6.69,
+        "p95": 7.58
+      },
+      "memory_mb": {
+        "rss_before": 32.25,
+        "rss_after": 68.77,
+        "peak_rss": 68.77
+      },
+      "cprofile_top": [
+        "         20676538 function calls (20255070 primitive calls) in 7.296 seconds",
+        "",
+        "   Ordered by: cumulative time",
+        "   List reduced from 125 to 20 due to restriction <20>",
+        "",
+        "   ncalls  tottime  percall  cumtime  percall filename:lineno(function)",
+        "        1    0.060    0.060    6.370    6.370 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\indexer.py:247(_resolve_cross_references)",
+        "     5313    0.695    0.000    6.221    0.001 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\indexer.py:178(_resolve_module_specifier)",
+        "   681234    0.377    0.000    4.025    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:618(stem)",
+        "   681234    0.156    0.000    3.473    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:583(name)",
+        "   687238    0.406    0.000    3.318    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:569(_tail)",
+        "   687025    0.380    0.000    2.943    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:407(_load_parts)",
+        "   687025    1.139    0.000    2.459    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:387(_parse_path)",
+        "   692831    0.289    0.000    1.039    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:1157(__init__)",
+        "        1    0.001    0.001    0.926    0.926 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\indexer.py:54(_index_from_analysis)",
+        "      198    0.008    0.000    0.881    0.004 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\extractor.py:59(extract_file_symbols)",
+        "   692831    0.466    0.000    0.749    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:358(__init__)",
+        "   693227    0.401    0.000    0.622    0.000 <frozen ntpath>:179(splitroot)",
+        "      110    0.007    0.000    0.620    0.006 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\extractor.py:98(_extract_python)",
+        "284614/110    0.342    0.000    0.491    0.004 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\extractor.py:117(visit)",
+        "  2362587    0.318    0.000    0.318    0.000 {built-in method sys.intern}",
+        "   692831    0.182    0.000    0.275    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:1164(__new__)",
+        "       50    0.004    0.000    0.252    0.005 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\extractor.py:570(_extract_js_ts)",
+        "  1394863    0.239    0.000    0.239    0.000 {method 'replace' of 'str' objects}",
+        "137014/50    0.170    0.000    0.203    0.004 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\extractor.py:591(visit)",
+        "  2079527    0.198    0.000    0.198    0.000 {built-in method builtins.isinstance}",
+        "",
+        ""
+      ]
+    },
+    {
+      "name": "psf/requests",
+      "license": "Apache-2.0",
+      "language": "Python",
+      "commit_sha": "3c7baaa05ab4aa49cc819ce3a819d260de19c157",
+      "status": "ok",
+      "scale": {
+        "total_files": 123,
+        "total_loc": 14660,
+        "graph_nodes": 123,
+        "graph_edges": 115,
+        "scc_count": 1,
+        "cycle_count": 25,
+        "ast_loc_coverage_pct": 61.7,
+        "indexed_symbols": 942,
+        "total_references": 3262,
+        "verified_references": 679,
+        "candidate_references": 638,
+        "unresolved_references": 1945,
+        "json_bytes": 155723
+      },
+      "timings_sec": {
+        "core_scan_wall": 0.3097,
+        "core_scan_cpu": 0.1562,
+        "symbol_extract_wall": 0.4174,
+        "symbol_extract_cpu": 0.3906,
+        "reference_resolve_wall": 1.3172,
+        "reference_resolve_cpu": 1.2031,
+        "brain_index_total_wall": 1.7346,
+        "end_to_end_wall": 2.0442,
+        "retrieval_init_wall": 0.0042,
+        "json_serialize_wall": 0.0007
+      },
+      "search_latency_ms": {
+        "p50": 4.62,
+        "p95": 6.01
+      },
+      "memory_mb": {
+        "rss_before": 65.76,
+        "rss_after": 68.6,
+        "peak_rss": 69.17
+      },
+      "cprofile_top": [
+        "         4295503 function calls (4207616 primitive calls) in 1.735 seconds",
+        "",
+        "   Ordered by: cumulative time",
+        "   List reduced from 118 to 20 due to restriction <20>",
+        "",
+        "   ncalls  tottime  percall  cumtime  percall filename:lineno(function)",
+        "        1    0.022    0.022    1.317    1.317 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\indexer.py:247(_resolve_cross_references)",
+        "     1714    0.149    0.000    1.267    0.001 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\indexer.py:178(_resolve_module_specifier)",
+        "   139962    0.074    0.000    0.801    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:618(stem)",
+        "   139962    0.032    0.000    0.692    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:583(name)",
+        "   142227    0.084    0.000    0.660    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:569(_tail)",
+        "   142227    0.081    0.000    0.587    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:407(_load_parts)",
+        "   142227    0.221    0.000    0.483    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:387(_parse_path)",
+        "        1    0.001    0.001    0.417    0.417 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\indexer.py:54(_index_from_analysis)",
+        "      123    0.002    0.000    0.397    0.003 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\extractor.py:59(extract_file_symbols)",
+        "       37    0.003    0.000    0.395    0.011 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\extractor.py:98(_extract_python)",
+        " 87924/37    0.135    0.000    0.354    0.010 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\extractor.py:117(visit)",
+        "   144369    0.058    0.000    0.215    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:1157(__init__)",
+        "   144369    0.098    0.000    0.156    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:358(__init__)",
+        "     1931    0.147    0.000    0.147    0.000 {method 'splitlines' of 'str' objects}",
+        "   144611    0.088    0.000    0.135    0.000 <frozen ntpath>:179(splitroot)",
+        "      952    0.003    0.000    0.099    0.000 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\evidence.py:26(extract_evidence_snippet)",
+        "      942    0.002    0.000    0.080    0.000 C:\\Users\\cihan\\Desktop\\RepoDNA\\backend\\repodna\\brain\\extractor.py:27(_extract_signature)",
+        "   293368    0.069    0.000    0.069    0.000 {method 'replace' of 'str' objects}",
+        "   400282    0.055    0.000    0.055    0.000 {built-in method sys.intern}",
+        "   144369    0.034    0.000    0.054    0.000 C:\\Users\\cihan\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\pathlib.py:1164(__new__)",
+        "",
+        ""
+      ]
+    }
+  ]
+}

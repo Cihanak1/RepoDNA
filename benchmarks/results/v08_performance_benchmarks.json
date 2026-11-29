@@ -1,0 +1,1402 @@
+{
+  "benchmark_version": "0.8.0",
+  "generated_at": "2026-11-29T00:19:21.070206+00:00",
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "cpu_count": 16,
+    "machine": "AMD64"
+  },
+  "methodology_notes": {
+    "baseline_source": "benchmarks/results/baseline_profile.json (v0.7.0, single cold run on identical hardware)",
+    "v08_cold_runs": "Median of 3 runs (--mode full --no-cache) on warm OS page cache; hardware & repo SHA 100% identical",
+    "v08_warm_runs": "Median of 5 runs (--mode auto, SQLite WAL cache v2 with git status --porcelain=v2 freshness)",
+    "mutation_scenarios_D_to_J": "Isolated non-git copies; incremental_ms compared directly against clean_full_ms on same copy"
+  },
+  "comparability_summary": {
+    "all_7_repos_exact_sha_match": true,
+    "all_7_repos_exact_scale_and_symbol_match": false
+  },
+  "repositories": [
+    {
+      "repo": "RepoDNA",
+      "language": "python",
+      "git_head": "ca0edc2837935a3561beef4c5d703db2ba3e7116",
+      "files": 197,
+      "lines_code": 43256,
+      "edges": 519,
+      "symbols": 1090,
+      "references": 14060,
+      "scenario_A_cold_full": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode full --no-cache)",
+        "core": {
+          "iterations": 3,
+          "median_ms": 853.64,
+          "min_ms": 847.38,
+          "max_ms": 1119.19,
+          "p95_ms": 1119.19
+        },
+        "brain": {
+          "iterations": 3,
+          "median_ms": 610.58,
+          "min_ms": 605.31,
+          "max_ms": 630.48,
+          "p95_ms": 630.48
+        },
+        "e2e": {
+          "iterations": 3,
+          "median_ms": 1477.87,
+          "min_ms": 1458.95,
+          "max_ms": 1729.77,
+          "p95_ms": 1729.77
+        },
+        "peak_memory_mb": 90.79
+      },
+      "scenario_B_warm_core": {
+        "scope": "core_analysis_only (--mode auto, Layer-2 SQLite warm snapshot hit)",
+        "mode_executed": "warm_snapshot",
+        "iterations": 5,
+        "median_ms": 228.36,
+        "min_ms": 224.61,
+        "max_ms": 235.11,
+        "p95_ms": 235.11,
+        "speedup_vs_v08_cold_core": 3.74,
+        "physical_disk_bytes": 995328,
+        "logical_payload_bytes": 671763,
+        "cache_size_bytes": 995328
+      },
+      "scenario_C_warm_e2e": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode auto, Layer-2 + Layer-1B hits)",
+        "core": {
+          "iterations": 5,
+          "median_ms": 225.06,
+          "min_ms": 219.18,
+          "max_ms": 232.42,
+          "p95_ms": 232.42
+        },
+        "brain": {
+          "iterations": 5,
+          "median_ms": 221.24,
+          "min_ms": 211.4,
+          "max_ms": 227.7,
+          "p95_ms": 227.7
+        },
+        "e2e": {
+          "iterations": 5,
+          "median_ms": 451.18,
+          "min_ms": 430.58,
+          "max_ms": 454.67,
+          "p95_ms": 454.67
+        },
+        "speedup_vs_v08_cold_e2e": 3.28
+      },
+      "comparability_audit": {
+        "baseline_sha": "ca0edc2837935a3561beef4c5d703db2ba3e7116",
+        "current_sha": "ca0edc2837935a3561beef4c5d703db2ba3e7116",
+        "sha_match": true,
+        "files_match": false,
+        "loc_match": false,
+        "edges_match": false,
+        "symbols_match": false,
+        "references_match": false
+      },
+      "vs_v07_baseline": {
+        "baseline_core_ms": 667.8,
+        "baseline_brain_ms": 2381.2,
+        "baseline_e2e_ms": 3049.0,
+        "cold_e2e_speedup": 2.06,
+        "warm_e2e_speedup": 6.76,
+        "warm_core_speedup": 2.92
+      },
+      "scenario_D_single_leaf_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "single_leaf_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 177,
+        "reparsed_files": 1,
+        "incremental_ms": 113.34,
+        "clean_full_ms": 401.09,
+        "speedup_vs_same_copy_full": 3.54,
+        "equivalent_to_full": true
+      },
+      "scenario_E_public_symbol_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "public_symbol_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 177,
+        "reparsed_files": 1,
+        "incremental_ms": 122.31,
+        "clean_full_ms": 409.24,
+        "speedup_vs_same_copy_full": 3.35,
+        "equivalent_to_full": true
+      },
+      "scenario_F_add_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "add_module",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 178,
+        "reparsed_files": 1,
+        "incremental_ms": 114.88,
+        "clean_full_ms": 393.37,
+        "speedup_vs_same_copy_full": 3.42,
+        "equivalent_to_full": true
+      },
+      "scenario_H_rename_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "rename_module",
+        "mode_executed": "incremental",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 179,
+        "reparsed_files": 0,
+        "incremental_ms": 109.01,
+        "clean_full_ms": 394.71,
+        "speedup_vs_same_copy_full": 3.62,
+        "equivalent_to_full": true
+      },
+      "scenario_G_delete_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "delete_module",
+        "mode_executed": "warm_snapshot",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 178,
+        "reparsed_files": 0,
+        "incremental_ms": 72.0,
+        "clean_full_ms": 390.95,
+        "speedup_vs_same_copy_full": 5.43,
+        "equivalent_to_full": true
+      },
+      "scenario_I_resolver_config_switch": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "resolver_config_switch",
+        "mode_executed": "full",
+        "cache_status": "partial",
+        "fallback_reason": "resolver_config_changed",
+        "reused_files": 177,
+        "reparsed_files": 1,
+        "incremental_ms": 133.74,
+        "clean_full_ms": 398.03,
+        "speedup_vs_same_copy_full": 2.98,
+        "equivalent_to_full": true
+      },
+      "scenario_J_corruption_recovery": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "corruption_recovery",
+        "mode_executed": "full",
+        "cache_status": "recovered",
+        "fallback_reason": "cache_corrupted",
+        "reused_files": 0,
+        "reparsed_files": 178,
+        "incremental_ms": 445.55,
+        "clean_full_ms": 395.48,
+        "speedup_vs_same_copy_full": 0.89,
+        "equivalent_to_full": true
+      }
+    },
+    {
+      "repo": "psf/requests",
+      "language": "python",
+      "git_head": "3c7baaa05ab4aa49cc819ce3a819d260de19c157",
+      "files": 123,
+      "lines_code": 14660,
+      "edges": 115,
+      "symbols": 942,
+      "references": 3262,
+      "scenario_A_cold_full": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode full --no-cache)",
+        "core": {
+          "iterations": 3,
+          "median_ms": 373.18,
+          "min_ms": 370.6,
+          "max_ms": 397.07,
+          "p95_ms": 397.07
+        },
+        "brain": {
+          "iterations": 3,
+          "median_ms": 183.14,
+          "min_ms": 181.95,
+          "max_ms": 187.79,
+          "p95_ms": 187.79
+        },
+        "e2e": {
+          "iterations": 3,
+          "median_ms": 560.97,
+          "min_ms": 552.54,
+          "max_ms": 580.21,
+          "p95_ms": 580.21
+        },
+        "peak_memory_mb": 102.64
+      },
+      "scenario_B_warm_core": {
+        "scope": "core_analysis_only (--mode auto, Layer-2 SQLite warm snapshot hit)",
+        "mode_executed": "warm_snapshot",
+        "iterations": 5,
+        "median_ms": 140.62,
+        "min_ms": 139.5,
+        "max_ms": 144.97,
+        "p95_ms": 144.97,
+        "speedup_vs_v08_cold_core": 2.65,
+        "physical_disk_bytes": 483328,
+        "logical_payload_bytes": 319385,
+        "cache_size_bytes": 483328
+      },
+      "scenario_C_warm_e2e": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode auto, Layer-2 + Layer-1B hits)",
+        "core": {
+          "iterations": 5,
+          "median_ms": 139.02,
+          "min_ms": 137.59,
+          "max_ms": 149.48,
+          "p95_ms": 149.48
+        },
+        "brain": {
+          "iterations": 5,
+          "median_ms": 109.66,
+          "min_ms": 105.89,
+          "max_ms": 112.43,
+          "p95_ms": 112.43
+        },
+        "e2e": {
+          "iterations": 5,
+          "median_ms": 248.18,
+          "min_ms": 246.42,
+          "max_ms": 261.14,
+          "p95_ms": 261.14
+        },
+        "speedup_vs_v08_cold_e2e": 2.26
+      },
+      "comparability_audit": {
+        "baseline_sha": "3c7baaa05ab4aa49cc819ce3a819d260de19c157",
+        "current_sha": "3c7baaa05ab4aa49cc819ce3a819d260de19c157",
+        "sha_match": true,
+        "files_match": true,
+        "loc_match": true,
+        "edges_match": true,
+        "symbols_match": true,
+        "references_match": true
+      },
+      "vs_v07_baseline": {
+        "baseline_core_ms": 329.3,
+        "baseline_brain_ms": 682.8,
+        "baseline_e2e_ms": 1012.1,
+        "cold_e2e_speedup": 1.8,
+        "warm_e2e_speedup": 4.08,
+        "warm_core_speedup": 2.34
+      },
+      "scenario_D_single_leaf_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "single_leaf_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 122,
+        "reparsed_files": 1,
+        "incremental_ms": 81.04,
+        "clean_full_ms": 121.78,
+        "speedup_vs_same_copy_full": 1.5,
+        "equivalent_to_full": true
+      },
+      "scenario_E_public_symbol_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "public_symbol_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 122,
+        "reparsed_files": 1,
+        "incremental_ms": 76.79,
+        "clean_full_ms": 125.84,
+        "speedup_vs_same_copy_full": 1.64,
+        "equivalent_to_full": true
+      },
+      "scenario_F_add_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "add_module",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 123,
+        "reparsed_files": 1,
+        "incremental_ms": 75.7,
+        "clean_full_ms": 146.46,
+        "speedup_vs_same_copy_full": 1.93,
+        "equivalent_to_full": true
+      },
+      "scenario_H_rename_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "rename_module",
+        "mode_executed": "incremental",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 124,
+        "reparsed_files": 0,
+        "incremental_ms": 68.04,
+        "clean_full_ms": 123.19,
+        "speedup_vs_same_copy_full": 1.81,
+        "equivalent_to_full": true
+      },
+      "scenario_G_delete_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "delete_module",
+        "mode_executed": "warm_snapshot",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 123,
+        "reparsed_files": 0,
+        "incremental_ms": 45.67,
+        "clean_full_ms": 124.97,
+        "speedup_vs_same_copy_full": 2.74,
+        "equivalent_to_full": true
+      },
+      "scenario_I_resolver_config_switch": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "resolver_config_switch",
+        "mode_executed": "full",
+        "cache_status": "partial",
+        "fallback_reason": "resolver_config_changed",
+        "reused_files": 122,
+        "reparsed_files": 1,
+        "incremental_ms": 78.78,
+        "clean_full_ms": 126.07,
+        "speedup_vs_same_copy_full": 1.6,
+        "equivalent_to_full": true
+      },
+      "scenario_J_corruption_recovery": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "corruption_recovery",
+        "mode_executed": "full",
+        "cache_status": "recovered",
+        "fallback_reason": "cache_corrupted",
+        "reused_files": 0,
+        "reparsed_files": 123,
+        "incremental_ms": 171.89,
+        "clean_full_ms": 134.6,
+        "speedup_vs_same_copy_full": 0.78,
+        "equivalent_to_full": true
+      }
+    },
+    {
+      "repo": "pallets/flask",
+      "language": "python",
+      "git_head": "49943b5a94413a530761350f04e896f76e8d620e",
+      "files": 225,
+      "lines_code": 25359,
+      "edges": 185,
+      "symbols": 2280,
+      "references": 4552,
+      "scenario_A_cold_full": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode full --no-cache)",
+        "core": {
+          "iterations": 3,
+          "median_ms": 451.39,
+          "min_ms": 447.88,
+          "max_ms": 460.64,
+          "p95_ms": 460.64
+        },
+        "brain": {
+          "iterations": 3,
+          "median_ms": 306.14,
+          "min_ms": 296.76,
+          "max_ms": 323.3,
+          "p95_ms": 323.3
+        },
+        "e2e": {
+          "iterations": 3,
+          "median_ms": 766.79,
+          "min_ms": 748.15,
+          "max_ms": 771.18,
+          "p95_ms": 771.18
+        },
+        "peak_memory_mb": 102.64
+      },
+      "scenario_B_warm_core": {
+        "scope": "core_analysis_only (--mode auto, Layer-2 SQLite warm snapshot hit)",
+        "mode_executed": "warm_snapshot",
+        "iterations": 5,
+        "median_ms": 172.32,
+        "min_ms": 170.13,
+        "max_ms": 172.93,
+        "p95_ms": 172.93,
+        "speedup_vs_v08_cold_core": 2.62,
+        "physical_disk_bytes": 835584,
+        "logical_payload_bytes": 568706,
+        "cache_size_bytes": 835584
+      },
+      "scenario_C_warm_e2e": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode auto, Layer-2 + Layer-1B hits)",
+        "core": {
+          "iterations": 5,
+          "median_ms": 175.84,
+          "min_ms": 171.59,
+          "max_ms": 182.42,
+          "p95_ms": 182.42
+        },
+        "brain": {
+          "iterations": 5,
+          "median_ms": 196.6,
+          "min_ms": 193.31,
+          "max_ms": 199.07,
+          "p95_ms": 199.07
+        },
+        "e2e": {
+          "iterations": 5,
+          "median_ms": 371.17,
+          "min_ms": 368.19,
+          "max_ms": 381.49,
+          "p95_ms": 381.49
+        },
+        "speedup_vs_v08_cold_e2e": 2.07
+      },
+      "comparability_audit": {
+        "baseline_sha": "49943b5a94413a530761350f04e896f76e8d620e",
+        "current_sha": "49943b5a94413a530761350f04e896f76e8d620e",
+        "sha_match": true,
+        "files_match": true,
+        "loc_match": true,
+        "edges_match": true,
+        "symbols_match": true,
+        "references_match": true
+      },
+      "vs_v07_baseline": {
+        "baseline_core_ms": 412.0,
+        "baseline_brain_ms": 1106.9,
+        "baseline_e2e_ms": 1518.9,
+        "cold_e2e_speedup": 1.98,
+        "warm_e2e_speedup": 4.09,
+        "warm_core_speedup": 2.39
+      },
+      "scenario_D_single_leaf_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "single_leaf_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 224,
+        "reparsed_files": 1,
+        "incremental_ms": 131.76,
+        "clean_full_ms": 205.18,
+        "speedup_vs_same_copy_full": 1.56,
+        "equivalent_to_full": true
+      },
+      "scenario_E_public_symbol_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "public_symbol_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 224,
+        "reparsed_files": 1,
+        "incremental_ms": 131.6,
+        "clean_full_ms": 198.99,
+        "speedup_vs_same_copy_full": 1.51,
+        "equivalent_to_full": true
+      },
+      "scenario_F_add_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "add_module",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 225,
+        "reparsed_files": 1,
+        "incremental_ms": 131.81,
+        "clean_full_ms": 205.38,
+        "speedup_vs_same_copy_full": 1.56,
+        "equivalent_to_full": true
+      },
+      "scenario_H_rename_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "rename_module",
+        "mode_executed": "incremental",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 226,
+        "reparsed_files": 0,
+        "incremental_ms": 118.32,
+        "clean_full_ms": 197.83,
+        "speedup_vs_same_copy_full": 1.67,
+        "equivalent_to_full": true
+      },
+      "scenario_G_delete_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "delete_module",
+        "mode_executed": "warm_snapshot",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 225,
+        "reparsed_files": 0,
+        "incremental_ms": 81.97,
+        "clean_full_ms": 209.75,
+        "speedup_vs_same_copy_full": 2.56,
+        "equivalent_to_full": true
+      },
+      "scenario_I_resolver_config_switch": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "resolver_config_switch",
+        "mode_executed": "full",
+        "cache_status": "partial",
+        "fallback_reason": "resolver_config_changed",
+        "reused_files": 224,
+        "reparsed_files": 1,
+        "incremental_ms": 129.48,
+        "clean_full_ms": 199.13,
+        "speedup_vs_same_copy_full": 1.54,
+        "equivalent_to_full": true
+      },
+      "scenario_J_corruption_recovery": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "corruption_recovery",
+        "mode_executed": "full",
+        "cache_status": "recovered",
+        "fallback_reason": "cache_corrupted",
+        "reused_files": 0,
+        "reparsed_files": 225,
+        "incremental_ms": 251.15,
+        "clean_full_ms": 200.89,
+        "speedup_vs_same_copy_full": 0.8,
+        "equivalent_to_full": true
+      }
+    },
+    {
+      "repo": "colinhacks/zod",
+      "language": "typescript",
+      "git_head": "19c40d2072288b4cafec851e9d056a72a88e5973",
+      "files": 641,
+      "lines_code": 124857,
+      "edges": 678,
+      "symbols": 3696,
+      "references": 55287,
+      "scenario_A_cold_full": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode full --no-cache)",
+        "core": {
+          "iterations": 3,
+          "median_ms": 1191.52,
+          "min_ms": 1188.56,
+          "max_ms": 1204.8,
+          "p95_ms": 1204.8
+        },
+        "brain": {
+          "iterations": 3,
+          "median_ms": 1994.81,
+          "min_ms": 1957.54,
+          "max_ms": 2003.38,
+          "p95_ms": 2003.38
+        },
+        "e2e": {
+          "iterations": 3,
+          "median_ms": 3186.34,
+          "min_ms": 3162.34,
+          "max_ms": 3191.94,
+          "p95_ms": 3191.94
+        },
+        "peak_memory_mb": 173.12
+      },
+      "scenario_B_warm_core": {
+        "scope": "core_analysis_only (--mode auto, Layer-2 SQLite warm snapshot hit)",
+        "mode_executed": "warm_snapshot",
+        "iterations": 5,
+        "median_ms": 377.88,
+        "min_ms": 367.42,
+        "max_ms": 386.55,
+        "p95_ms": 386.55,
+        "speedup_vs_v08_cold_core": 3.15,
+        "physical_disk_bytes": 2519040,
+        "logical_payload_bytes": 1752184,
+        "cache_size_bytes": 2519040
+      },
+      "scenario_C_warm_e2e": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode auto, Layer-2 + Layer-1B hits)",
+        "core": {
+          "iterations": 5,
+          "median_ms": 369.21,
+          "min_ms": 363.4,
+          "max_ms": 386.37,
+          "p95_ms": 386.37
+        },
+        "brain": {
+          "iterations": 5,
+          "median_ms": 805.77,
+          "min_ms": 786.15,
+          "max_ms": 812.62,
+          "p95_ms": 812.62
+        },
+        "e2e": {
+          "iterations": 5,
+          "median_ms": 1177.76,
+          "min_ms": 1155.36,
+          "max_ms": 1192.01,
+          "p95_ms": 1192.01
+        },
+        "speedup_vs_v08_cold_e2e": 2.71
+      },
+      "comparability_audit": {
+        "baseline_sha": "19c40d2072288b4cafec851e9d056a72a88e5973",
+        "current_sha": "19c40d2072288b4cafec851e9d056a72a88e5973",
+        "sha_match": true,
+        "files_match": true,
+        "loc_match": true,
+        "edges_match": true,
+        "symbols_match": true,
+        "references_match": true
+      },
+      "vs_v07_baseline": {
+        "baseline_core_ms": 1509.8,
+        "baseline_brain_ms": 41288.2,
+        "baseline_e2e_ms": 42798.0,
+        "cold_e2e_speedup": 13.43,
+        "warm_e2e_speedup": 36.34,
+        "warm_core_speedup": 4.0
+      },
+      "scenario_D_single_leaf_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "single_leaf_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 631,
+        "reparsed_files": 1,
+        "incremental_ms": 373.13,
+        "clean_full_ms": 872.71,
+        "speedup_vs_same_copy_full": 2.34,
+        "equivalent_to_full": true
+      },
+      "scenario_E_public_symbol_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "public_symbol_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 631,
+        "reparsed_files": 1,
+        "incremental_ms": 374.2,
+        "clean_full_ms": 902.23,
+        "speedup_vs_same_copy_full": 2.41,
+        "equivalent_to_full": true
+      },
+      "scenario_F_add_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "add_module",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 632,
+        "reparsed_files": 1,
+        "incremental_ms": 371.34,
+        "clean_full_ms": 887.21,
+        "speedup_vs_same_copy_full": 2.39,
+        "equivalent_to_full": true
+      },
+      "scenario_H_rename_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "rename_module",
+        "mode_executed": "incremental",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 633,
+        "reparsed_files": 0,
+        "incremental_ms": 364.15,
+        "clean_full_ms": 900.91,
+        "speedup_vs_same_copy_full": 2.47,
+        "equivalent_to_full": true
+      },
+      "scenario_G_delete_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "delete_module",
+        "mode_executed": "warm_snapshot",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 632,
+        "reparsed_files": 0,
+        "incremental_ms": 270.06,
+        "clean_full_ms": 902.93,
+        "speedup_vs_same_copy_full": 3.34,
+        "equivalent_to_full": true
+      },
+      "scenario_I_resolver_config_switch": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "resolver_config_switch",
+        "mode_executed": "full",
+        "cache_status": "partial",
+        "fallback_reason": "resolver_config_changed",
+        "reused_files": 631,
+        "reparsed_files": 1,
+        "incremental_ms": 362.9,
+        "clean_full_ms": 935.3,
+        "speedup_vs_same_copy_full": 2.58,
+        "equivalent_to_full": true
+      },
+      "scenario_J_corruption_recovery": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "corruption_recovery",
+        "mode_executed": "full",
+        "cache_status": "recovered",
+        "fallback_reason": "cache_corrupted",
+        "reused_files": 0,
+        "reparsed_files": 632,
+        "incremental_ms": 958.52,
+        "clean_full_ms": 846.3,
+        "speedup_vs_same_copy_full": 0.88,
+        "equivalent_to_full": true
+      }
+    },
+    {
+      "repo": "expressjs/express",
+      "language": "javascript",
+      "git_head": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "files": 194,
+      "lines_code": 20640,
+      "edges": 58,
+      "symbols": 125,
+      "references": 11832,
+      "scenario_A_cold_full": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode full --no-cache)",
+        "core": {
+          "iterations": 3,
+          "median_ms": 452.03,
+          "min_ms": 436.1,
+          "max_ms": 453.44,
+          "p95_ms": 453.44
+        },
+        "brain": {
+          "iterations": 3,
+          "median_ms": 345.08,
+          "min_ms": 334.38,
+          "max_ms": 357.59,
+          "p95_ms": 357.59
+        },
+        "e2e": {
+          "iterations": 3,
+          "median_ms": 797.12,
+          "min_ms": 770.48,
+          "max_ms": 811.03,
+          "p95_ms": 811.03
+        },
+        "peak_memory_mb": 214.74
+      },
+      "scenario_B_warm_core": {
+        "scope": "core_analysis_only (--mode auto, Layer-2 SQLite warm snapshot hit)",
+        "mode_executed": "warm_snapshot",
+        "iterations": 5,
+        "median_ms": 153.29,
+        "min_ms": 152.38,
+        "max_ms": 154.54,
+        "p95_ms": 154.54,
+        "speedup_vs_v08_cold_core": 2.95,
+        "physical_disk_bytes": 503808,
+        "logical_payload_bytes": 274012,
+        "cache_size_bytes": 503808
+      },
+      "scenario_C_warm_e2e": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode auto, Layer-2 + Layer-1B hits)",
+        "core": {
+          "iterations": 5,
+          "median_ms": 151.18,
+          "min_ms": 149.28,
+          "max_ms": 167.48,
+          "p95_ms": 167.48
+        },
+        "brain": {
+          "iterations": 5,
+          "median_ms": 174.44,
+          "min_ms": 171.77,
+          "max_ms": 176.3,
+          "p95_ms": 176.3
+        },
+        "e2e": {
+          "iterations": 5,
+          "median_ms": 327.48,
+          "min_ms": 322.74,
+          "max_ms": 342.86,
+          "p95_ms": 342.86
+        },
+        "speedup_vs_v08_cold_e2e": 2.43
+      },
+      "comparability_audit": {
+        "baseline_sha": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "current_sha": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "sha_match": true,
+        "files_match": true,
+        "loc_match": true,
+        "edges_match": true,
+        "symbols_match": true,
+        "references_match": true
+      },
+      "vs_v07_baseline": {
+        "baseline_core_ms": 3033.6,
+        "baseline_brain_ms": 323.7,
+        "baseline_e2e_ms": 3357.2,
+        "cold_e2e_speedup": 4.21,
+        "warm_e2e_speedup": 10.25,
+        "warm_core_speedup": 19.79
+      },
+      "scenario_D_single_leaf_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "single_leaf_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 193,
+        "reparsed_files": 1,
+        "incremental_ms": 111.6,
+        "clean_full_ms": 216.55,
+        "speedup_vs_same_copy_full": 1.94,
+        "equivalent_to_full": true
+      },
+      "scenario_E_public_symbol_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "public_symbol_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 193,
+        "reparsed_files": 1,
+        "incremental_ms": 102.15,
+        "clean_full_ms": 216.04,
+        "speedup_vs_same_copy_full": 2.11,
+        "equivalent_to_full": true
+      },
+      "scenario_F_add_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "add_module",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 194,
+        "reparsed_files": 1,
+        "incremental_ms": 107.46,
+        "clean_full_ms": 215.08,
+        "speedup_vs_same_copy_full": 2.0,
+        "equivalent_to_full": true
+      },
+      "scenario_H_rename_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "rename_module",
+        "mode_executed": "incremental",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 195,
+        "reparsed_files": 0,
+        "incremental_ms": 109.77,
+        "clean_full_ms": 219.6,
+        "speedup_vs_same_copy_full": 2.0,
+        "equivalent_to_full": true
+      },
+      "scenario_G_delete_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "delete_module",
+        "mode_executed": "warm_snapshot",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 194,
+        "reparsed_files": 0,
+        "incremental_ms": 73.77,
+        "clean_full_ms": 236.18,
+        "speedup_vs_same_copy_full": 3.2,
+        "equivalent_to_full": true
+      },
+      "scenario_I_resolver_config_switch": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "resolver_config_switch",
+        "mode_executed": "full",
+        "cache_status": "partial",
+        "fallback_reason": "resolver_config_changed",
+        "reused_files": 193,
+        "reparsed_files": 1,
+        "incremental_ms": 108.05,
+        "clean_full_ms": 215.04,
+        "speedup_vs_same_copy_full": 1.99,
+        "equivalent_to_full": true
+      },
+      "scenario_J_corruption_recovery": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "corruption_recovery",
+        "mode_executed": "full",
+        "cache_status": "recovered",
+        "fallback_reason": "cache_corrupted",
+        "reused_files": 0,
+        "reparsed_files": 194,
+        "incremental_ms": 277.06,
+        "clean_full_ms": 217.16,
+        "speedup_vs_same_copy_full": 0.78,
+        "equivalent_to_full": true
+      }
+    },
+    {
+      "repo": "go-chi/chi",
+      "language": "go",
+      "git_head": "c64ed7d6635f33a8b2feaff7dcfa55677023ac7d",
+      "files": 110,
+      "lines_code": 10977,
+      "edges": 531,
+      "symbols": 488,
+      "references": 0,
+      "scenario_A_cold_full": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode full --no-cache)",
+        "core": {
+          "iterations": 3,
+          "median_ms": 339.99,
+          "min_ms": 336.35,
+          "max_ms": 352.26,
+          "p95_ms": 352.26
+        },
+        "brain": {
+          "iterations": 3,
+          "median_ms": 105.6,
+          "min_ms": 103.19,
+          "max_ms": 108.05,
+          "p95_ms": 108.05
+        },
+        "e2e": {
+          "iterations": 3,
+          "median_ms": 445.6,
+          "min_ms": 444.4,
+          "max_ms": 455.45,
+          "p95_ms": 455.45
+        },
+        "peak_memory_mb": 214.74
+      },
+      "scenario_B_warm_core": {
+        "scope": "core_analysis_only (--mode auto, Layer-2 SQLite warm snapshot hit)",
+        "mode_executed": "warm_snapshot",
+        "iterations": 5,
+        "median_ms": 119.62,
+        "min_ms": 117.53,
+        "max_ms": 122.72,
+        "p95_ms": 122.72,
+        "speedup_vs_v08_cold_core": 2.84,
+        "physical_disk_bytes": 348160,
+        "logical_payload_bytes": 198370,
+        "cache_size_bytes": 348160
+      },
+      "scenario_C_warm_e2e": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode auto, Layer-2 + Layer-1B hits)",
+        "core": {
+          "iterations": 5,
+          "median_ms": 117.18,
+          "min_ms": 113.28,
+          "max_ms": 119.3,
+          "p95_ms": 119.3
+        },
+        "brain": {
+          "iterations": 5,
+          "median_ms": 75.9,
+          "min_ms": 71.39,
+          "max_ms": 80.97,
+          "p95_ms": 80.97
+        },
+        "e2e": {
+          "iterations": 5,
+          "median_ms": 193.08,
+          "min_ms": 184.67,
+          "max_ms": 198.77,
+          "p95_ms": 198.77
+        },
+        "speedup_vs_v08_cold_e2e": 2.31
+      },
+      "comparability_audit": {
+        "baseline_sha": "c64ed7d6635f33a8b2feaff7dcfa55677023ac7d",
+        "current_sha": "c64ed7d6635f33a8b2feaff7dcfa55677023ac7d",
+        "sha_match": true,
+        "files_match": true,
+        "loc_match": true,
+        "edges_match": true,
+        "symbols_match": true,
+        "references_match": true
+      },
+      "vs_v07_baseline": {
+        "baseline_core_ms": 1231.6,
+        "baseline_brain_ms": 108.0,
+        "baseline_e2e_ms": 1339.7,
+        "cold_e2e_speedup": 3.01,
+        "warm_e2e_speedup": 6.94,
+        "warm_core_speedup": 10.3
+      },
+      "scenario_D_single_leaf_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "single_leaf_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 109,
+        "reparsed_files": 1,
+        "incremental_ms": 69.58,
+        "clean_full_ms": 154.04,
+        "speedup_vs_same_copy_full": 2.21,
+        "equivalent_to_full": true
+      },
+      "scenario_E_public_symbol_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "public_symbol_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 109,
+        "reparsed_files": 1,
+        "incremental_ms": 74.11,
+        "clean_full_ms": 133.07,
+        "speedup_vs_same_copy_full": 1.8,
+        "equivalent_to_full": true
+      },
+      "scenario_F_add_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "add_module",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 110,
+        "reparsed_files": 1,
+        "incremental_ms": 73.91,
+        "clean_full_ms": 136.39,
+        "speedup_vs_same_copy_full": 1.85,
+        "equivalent_to_full": true
+      },
+      "scenario_H_rename_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "rename_module",
+        "mode_executed": "incremental",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 111,
+        "reparsed_files": 0,
+        "incremental_ms": 69.96,
+        "clean_full_ms": 134.69,
+        "speedup_vs_same_copy_full": 1.93,
+        "equivalent_to_full": true
+      },
+      "scenario_G_delete_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "delete_module",
+        "mode_executed": "warm_snapshot",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 110,
+        "reparsed_files": 0,
+        "incremental_ms": 42.23,
+        "clean_full_ms": 129.54,
+        "speedup_vs_same_copy_full": 3.07,
+        "equivalent_to_full": true
+      },
+      "scenario_I_resolver_config_switch": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "resolver_config_switch",
+        "mode_executed": "full",
+        "cache_status": "partial",
+        "fallback_reason": "resolver_config_changed",
+        "reused_files": 109,
+        "reparsed_files": 1,
+        "incremental_ms": 77.34,
+        "clean_full_ms": 139.79,
+        "speedup_vs_same_copy_full": 1.81,
+        "equivalent_to_full": true
+      },
+      "scenario_J_corruption_recovery": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "corruption_recovery",
+        "mode_executed": "full",
+        "cache_status": "recovered",
+        "fallback_reason": "cache_corrupted",
+        "reused_files": 0,
+        "reparsed_files": 110,
+        "incremental_ms": 177.38,
+        "clean_full_ms": 134.25,
+        "speedup_vs_same_copy_full": 0.76,
+        "equivalent_to_full": true
+      }
+    },
+    {
+      "repo": "BurntSushi/ripgrep",
+      "language": "rust",
+      "git_head": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+      "files": 221,
+      "lines_code": 59537,
+      "edges": 170,
+      "symbols": 743,
+      "references": 0,
+      "scenario_A_cold_full": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode full --no-cache)",
+        "core": {
+          "iterations": 3,
+          "median_ms": 819.09,
+          "min_ms": 810.78,
+          "max_ms": 878.51,
+          "p95_ms": 878.51
+        },
+        "brain": {
+          "iterations": 3,
+          "median_ms": 333.67,
+          "min_ms": 326.68,
+          "max_ms": 345.94,
+          "p95_ms": 345.94
+        },
+        "e2e": {
+          "iterations": 3,
+          "median_ms": 1156.72,
+          "min_ms": 1145.77,
+          "max_ms": 1212.19,
+          "p95_ms": 1212.19
+        },
+        "peak_memory_mb": 214.74
+      },
+      "scenario_B_warm_core": {
+        "scope": "core_analysis_only (--mode auto, Layer-2 SQLite warm snapshot hit)",
+        "mode_executed": "warm_snapshot",
+        "iterations": 5,
+        "median_ms": 189.44,
+        "min_ms": 185.64,
+        "max_ms": 197.03,
+        "p95_ms": 197.03,
+        "speedup_vs_v08_cold_core": 4.32,
+        "physical_disk_bytes": 569344,
+        "logical_payload_bytes": 317994,
+        "cache_size_bytes": 569344
+      },
+      "scenario_C_warm_e2e": {
+        "scope": "core_analysis + symbol_indexer_brain (--mode auto, Layer-2 + Layer-1B hits)",
+        "core": {
+          "iterations": 5,
+          "median_ms": 181.89,
+          "min_ms": 178.56,
+          "max_ms": 190.57,
+          "p95_ms": 190.57
+        },
+        "brain": {
+          "iterations": 5,
+          "median_ms": 141.89,
+          "min_ms": 136.51,
+          "max_ms": 146.77,
+          "p95_ms": 146.77
+        },
+        "e2e": {
+          "iterations": 5,
+          "median_ms": 323.77,
+          "min_ms": 316.5,
+          "max_ms": 336.34,
+          "p95_ms": 336.34
+        },
+        "speedup_vs_v08_cold_e2e": 3.57
+      },
+      "comparability_audit": {
+        "baseline_sha": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+        "current_sha": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+        "sha_match": true,
+        "files_match": true,
+        "loc_match": true,
+        "edges_match": true,
+        "symbols_match": true,
+        "references_match": true
+      },
+      "vs_v07_baseline": {
+        "baseline_core_ms": 2101.0,
+        "baseline_brain_ms": 847.3,
+        "baseline_e2e_ms": 2948.3,
+        "cold_e2e_speedup": 2.55,
+        "warm_e2e_speedup": 9.11,
+        "warm_core_speedup": 11.09
+      },
+      "scenario_D_single_leaf_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "single_leaf_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 220,
+        "reparsed_files": 1,
+        "incremental_ms": 135.6,
+        "clean_full_ms": 557.97,
+        "speedup_vs_same_copy_full": 4.11,
+        "equivalent_to_full": true
+      },
+      "scenario_E_public_symbol_edit": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "public_symbol_edit",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 220,
+        "reparsed_files": 1,
+        "incremental_ms": 152.34,
+        "clean_full_ms": 548.02,
+        "speedup_vs_same_copy_full": 3.6,
+        "equivalent_to_full": true
+      },
+      "scenario_F_add_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "add_module",
+        "mode_executed": "incremental",
+        "cache_status": "partial",
+        "fallback_reason": null,
+        "reused_files": 221,
+        "reparsed_files": 1,
+        "incremental_ms": 133.53,
+        "clean_full_ms": 596.42,
+        "speedup_vs_same_copy_full": 4.47,
+        "equivalent_to_full": true
+      },
+      "scenario_H_rename_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "rename_module",
+        "mode_executed": "incremental",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 222,
+        "reparsed_files": 0,
+        "incremental_ms": 134.82,
+        "clean_full_ms": 588.61,
+        "speedup_vs_same_copy_full": 4.37,
+        "equivalent_to_full": true
+      },
+      "scenario_G_delete_module": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "delete_module",
+        "mode_executed": "warm_snapshot",
+        "cache_status": "hit",
+        "fallback_reason": null,
+        "reused_files": 221,
+        "reparsed_files": 0,
+        "incremental_ms": 86.28,
+        "clean_full_ms": 569.0,
+        "speedup_vs_same_copy_full": 6.6,
+        "equivalent_to_full": true
+      },
+      "scenario_I_resolver_config_switch": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "resolver_config_switch",
+        "mode_executed": "full",
+        "cache_status": "partial",
+        "fallback_reason": "resolver_config_changed",
+        "reused_files": 220,
+        "reparsed_files": 1,
+        "incremental_ms": 133.05,
+        "clean_full_ms": 566.34,
+        "speedup_vs_same_copy_full": 4.26,
+        "equivalent_to_full": true
+      },
+      "scenario_J_corruption_recovery": {
+        "scope": "core_analysis_only (isolated non-git copy; incremental vs clean_full on same copy)",
+        "scenario": "corruption_recovery",
+        "mode_executed": "full",
+        "cache_status": "recovered",
+        "fallback_reason": "cache_corrupted",
+        "reused_files": 0,
+        "reparsed_files": 221,
+        "incremental_ms": 593.84,
+        "clean_full_ms": 621.0,
+        "speedup_vs_same_copy_full": 1.05,
+        "equivalent_to_full": true
+      }
+    }
+  ],
+  "scenario_K_worker_scaling": {
+    "scope": "core_analysis_only (--mode full --no-cache, workers=1|2|4|auto, median of 3 runs)",
+    "repositories": {
+      "colinhacks/zod": [
+        {
+          "workers_requested": 1,
+          "workers_used": 1,
+          "parallel_mode": "sequential",
+          "iterations": 3,
+          "median_ms": 1480.82,
+          "min_ms": 1463.14,
+          "max_ms": 1506.04,
+          "p95_ms": 1506.04,
+          "io_and_hash_median_ms": 195.04,
+          "parse_and_cache_median_ms": 961.37
+        },
+        {
+          "workers_requested": 2,
+          "workers_used": 2,
+          "parallel_mode": "process_pool",
+          "iterations": 3,
+          "median_ms": 1399.56,
+          "min_ms": 1386.7,
+          "max_ms": 1440.25,
+          "p95_ms": 1440.25,
+          "io_and_hash_median_ms": 249.34,
+          "parse_and_cache_median_ms": 813.36
+        },
+        {
+          "workers_requested": 4,
+          "workers_used": 4,
+          "parallel_mode": "process_pool",
+          "iterations": 3,
+          "median_ms": 1212.67,
+          "min_ms": 1197.04,
+          "max_ms": 1238.39,
+          "p95_ms": 1238.39,
+          "io_and_hash_median_ms": 214.81,
+          "parse_and_cache_median_ms": 665.62
+        },
+        {
+          "workers_requested": "auto",
+          "workers_used": 4,
+          "parallel_mode": "process_pool",
+          "iterations": 3,
+          "median_ms": 1215.85,
+          "min_ms": 1200.51,
+          "max_ms": 1241.83,
+          "p95_ms": 1241.83,
+          "io_and_hash_median_ms": 212.0,
+          "parse_and_cache_median_ms": 677.81
+        }
+      ],
+      "RepoDNA": [
+        {
+          "workers_requested": 1,
+          "workers_used": 1,
+          "parallel_mode": "sequential",
+          "iterations": 3,
+          "median_ms": 862.44,
+          "min_ms": 860.31,
+          "max_ms": 877.71,
+          "p95_ms": 877.71,
+          "io_and_hash_median_ms": 57.22,
+          "parse_and_cache_median_ms": 374.29
+        },
+        {
+          "workers_requested": 2,
+          "workers_used": 2,
+          "parallel_mode": "process_pool",
+          "iterations": 3,
+          "median_ms": 986.46,
+          "min_ms": 982.91,
+          "max_ms": 993.64,
+          "p95_ms": 993.64,
+          "io_and_hash_median_ms": 52.98,
+          "parse_and_cache_median_ms": 504.52
+        },
+        {
+          "workers_requested": 4,
+          "workers_used": 4,
+          "parallel_mode": "process_pool",
+          "iterations": 3,
+          "median_ms": 956.9,
+          "min_ms": 945.24,
+          "max_ms": 960.56,
+          "p95_ms": 960.56,
+          "io_and_hash_median_ms": 48.25,
+          "parse_and_cache_median_ms": 468.38
+        },
+        {
+          "workers_requested": "auto",
+          "workers_used": 4,
+          "parallel_mode": "thread_pool",
+          "iterations": 3,
+          "median_ms": 846.61,
+          "min_ms": 843.46,
+          "max_ms": 861.72,
+          "p95_ms": 861.72,
+          "io_and_hash_median_ms": 50.47,
+          "parse_and_cache_median_ms": 374.49
+        }
+      ]
+    }
+  },
+  "all_equivalence_checks_passed": true
+}

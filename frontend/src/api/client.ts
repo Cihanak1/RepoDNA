@@ -10,11 +10,13 @@ import type {
   AgentContextResponse,
   AnalysisResult,
   ArchitectureContract,
+  CacheStatsReport,
   DirectoryBrowseResponse,
   EvidenceLedgerResponse,
   EvidenceReference,
   GuardianReport,
   HealthCheckResponse,
+  PerformanceMetrics,
   RepositoryPassport,
   RepositoryPassportV2,
   ScanProgress,
@@ -421,5 +423,37 @@ export async function fetchRefactoringRecommendations(
     `${API_BASE}/analyses/${encodeURIComponent(analysisId)}/advisor${q}`
   );
   return handleResponse<RefactoringAdvisorReport>(resp);
+}
+
+// ---------------------------------------------------------------------------
+// RepoDNA v0.8.0 — Performance Engine & Persistent Cache API
+// ---------------------------------------------------------------------------
+
+export async function fetchCacheStats(): Promise<CacheStatsReport> {
+  const resp = await fetch(`${API_BASE}/cache/stats`);
+  return handleResponse<CacheStatsReport>(resp);
+}
+
+export async function clearPerformanceCache(
+  repoIdentity?: string
+): Promise<{ cleared: boolean; scope: string; deleted_entries: number }> {
+  const resp = await fetch(`${API_BASE}/cache/clear`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(repoIdentity ? { repo_identity: repoIdentity } : {}),
+  });
+  return handleResponse<{ cleared: boolean; scope: string; deleted_entries: number }>(resp);
+}
+
+export async function fetchAnalysisPerformance(
+  analysisId: string
+): Promise<{
+  analysis_id: string;
+  duration_ms: number;
+  performance: PerformanceMetrics;
+  cache_stats: CacheStatsReport;
+}> {
+  const resp = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/performance`);
+  return handleResponse(resp);
 }
 

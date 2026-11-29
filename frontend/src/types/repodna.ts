@@ -23,11 +23,16 @@ export interface ScanLimits {
   timeout_seconds: number;
 }
 
+export type AnalysisMode = 'auto' | 'full' | 'incremental';
+
 export interface ScanRequest {
   source_type: SourceType;
   target: string;
   branch?: string | null;
   limits?: ScanLimits;
+  analysis_mode?: AnalysisMode;
+  use_cache?: boolean;
+  workers?: number | null;
 }
 
 export interface ScanProgress {
@@ -41,6 +46,13 @@ export interface ScanProgress {
   updated_at: string;
   error_code?: string | null;
   error_message?: string | null;
+  current_phase?: string | null;
+  reused_files?: number;
+  reparsed_files?: number;
+  cache_status?: string | null;
+  elapsed_ms?: number;
+  workers_used?: number;
+  analysis_mode?: string | null;
 }
 
 export interface UnresolvedReference {
@@ -228,6 +240,59 @@ export interface GraphMetrics {
   graph_density: number;
 }
 
+export interface PerformanceMetrics {
+  analysis_mode_requested: string;
+  analysis_mode_executed: string;
+  cache_status: string;
+  fallback_reason?: string | null;
+  fallback_detail?: string | null;
+  snapshot_identity?: string | null;
+  previous_snapshot_identity?: string | null;
+  total_files: number;
+  reused_files: number;
+  reparsed_files: number;
+  added_files: number;
+  modified_files: number;
+  deleted_files: number;
+  renamed_files: number;
+  affected_closure_files: number;
+  cache_hits: number;
+  cache_misses: number;
+  cache_hit_ratio: number;
+  workers_requested: number;
+  workers_used: number;
+  parallel_mode: string;
+  phase_timings_ms: Record<string, number>;
+  peak_memory_mb: number;
+}
+
+export interface WorkspaceCacheSummary {
+  repo_identity: string;
+  repo_label: string;
+  snapshot_count: number;
+  total_size_bytes: number;
+  last_accessed_at: number;
+}
+
+export interface CacheStatsReport {
+  cache_dir: string;
+  db_path: string;
+  schema_version: number;
+  total_file_artifacts: number;
+  total_repo_snapshots: number;
+  total_brain_artifacts: number;
+  total_workspaces: number;
+  total_size_bytes: number;
+  physical_disk_bytes?: number;
+  logical_payload_bytes?: number;
+  wal_size_bytes?: number;
+  free_pages_bytes?: number;
+  quota_bytes: number;
+  usage_pct: number;
+  corrupted_entries_recovered: number;
+  workspaces: WorkspaceCacheSummary[];
+}
+
 export interface AnalysisResult {
   analysis_id: string;
   repo_name: string;
@@ -248,6 +313,7 @@ export interface AnalysisResult {
   health_report: ArchitectureHealthReport;
   git_insights: GitInsights;
   transparency: TransparencyReport;
+  performance?: PerformanceMetrics | null;
 }
 
 export interface DirectoryEntryItem {
