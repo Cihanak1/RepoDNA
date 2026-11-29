@@ -20,6 +20,16 @@ from typing import Any
 from repodna import __version__
 from repodna.advisor.engine import RefactoringAdvisorEngine
 from repodna.advisor.models import AdvisorCategory
+from repodna.agent.models import (
+    MAX_RESPONSE_BYTES,
+    ChangeIntent,
+    ChangeOperationType,
+    ContextDeltaRequest,
+    ContextExpansionRequest,
+    ExpansionTargetType,
+    RepositoryMapMode,
+)
+from repodna.agent.service import AgentIntelligenceService
 from repodna.brain.evidence import extract_evidence_snippet
 from repodna.brain.indexer import SymbolIndexer
 from repodna.brain.retrieval import SmartRetrievalEngine
@@ -41,6 +51,12 @@ from repodna.live import (
     LiveStatePersistence,
     get_live_session_manager,
     summarize_live_state_for_mcp,
+)
+from repodna.mcp.agent_tools import (
+    PROFILE_ALLOWLISTS,
+    VALID_TOOL_PROFILES,
+    filter_tools_by_profile,
+    get_agent_mcp_tool_schemas,
 )
 from repodna.passport.generator import (
     export_passport_to_json,
@@ -131,7 +147,13 @@ def _log(msg: str) -> None:
 class RepoDNAMCPServer:
     """Dual-engine Model Context Protocol server (Official SDK v2 + Stdio fallback)."""
 
-    def __init__(self, allowed_roots: list[Path] | None = None) -> None:
+    def __init__(
+        self,
+        allowed_roots: list[Path] | None = None,
+        tool_profile: str | None = None,
+    ) -> None:
+        raw_profile = (tool_profile or os.environ.get("REPODNA_MCP_TOOL_PROFILE", "full")).strip().lower()
+        self.tool_profile: str = raw_profile if raw_profile in VALID_TOOL_PROFILES else "full"
         configured_roots: list[Path] = []
         if allowed_roots:
             configured_roots = [p.resolve() for p in allowed_roots if p]
@@ -173,6 +195,7 @@ class RepoDNAMCPServer:
         # Per-repo file stat cache for fast incremental hashing: {repo_str: {norm_rel: (size, mtime_ns, hash)}}
         self._file_stat_cache: dict[str, dict[str, tuple[int, int, str]]] = {}
         self._last_cache_report: dict[str, Any] = {}
+        self._agent_baseline_snapshots: dict[str, tuple[str, AnalysisResult, SymbolIndexer]] = {}
 
         self._official_server: Any = None
         if HAS_OFFICIAL_MCP and MCPServer is not None:
@@ -1717,6 +1740,334 @@ class RepoDNAMCPServer:
         def _mcp_symbol_change_impact(target: str = ".", base_ref: str = "HEAD~1") -> str:
             return self.tool_symbol_change_impact(target=target, base_ref=base_ref)
 
+        @self._official_server.tool(
+            name="repodna_task_context",
+            description="Compile a token-budgeted, evidence-grounded context pack (or acknowledged delta pack) for a developer task.",
+        )
+        def _mcp_task_context(
+            target: str = ".",
+            task: str = "",
+            token_budget: int = 2048,
+            target_model: str = "generic",
+            tokenizer: str = "auto",
+            profile: str = "balanced",
+            offset: int = 0,
+            known_block_ids: list[str] | None = None,
+            known_block_hashes: dict[str, str] | None = None,
+            previous_snapshot_id: str | None = None,
+            format: str = "json",
+        ) -> str:
+            return self.tool_task_context(
+                target=target,
+                task=task,
+                token_budget=token_budget,
+                target_model=target_model,
+                tokenizer=tokenizer,
+                profile=profile,
+                offset=offset,
+                known_block_ids=known_block_ids,
+                known_block_hashes=known_block_hashes,
+                previous_snapshot_id=previous_snapshot_id,
+                format=format,
+            )
+
+        @self._official_server.tool(
+            name="repodna_repository_map",
+            description="Compile a deterministic, token-aware repository map with exported signatures, boundaries, and coverage limits.",
+        )
+        def _mcp_repository_map(
+            target: str = ".",
+            mode: str = "overview",
+            task: str | None = None,
+            focus_symbol: str | None = None,
+            token_budget: int = 2048,
+            max_modules: int = 25,
+        ) -> str:
+            return self.tool_repository_map(
+                target=target,
+                mode=mode,
+                task=task,
+                focus_symbol=focus_symbol,
+                token_budget=token_budget,
+                max_modules=max_modules,
+            )
+
+        @self._official_server.tool(
+            name="repodna_expand_context",
+            description="Progressively expand a bounded file, symbol, evidence, dependency path, finding, test, rule, or live change.",
+        )
+        def _mcp_expand_context(
+            target: str = ".",
+            target_type: str = "file",
+            target_id: str = "",
+            snapshot_id: str | None = None,
+            cursor: str | None = None,
+            token_budget: int = 1024,
+            max_lines: int = 80,
+        ) -> str:
+            return self.tool_expand_context(
+                target=target,
+                target_type=target_type,
+                target_id=target_id,
+                snapshot_id=snapshot_id,
+                cursor=cursor,
+                token_budget=token_budget,
+                max_lines=max_lines,
+            )
+
+        @self._official_server.tool(
+            name="repodna_change_preflight",
+            description="Read-only pre-edit impact plan separating verified structural impact from explicitly labeled hypothetical risks.",
+        )
+        def _mcp_change_preflight(
+            target: str = ".",
+            intended_files: list[str] | None = None,
+            intended_symbols: list[str] | None = None,
+            operation_type: str = "modify",
+            proposed_dependency_edges: list[list[str]] | None = None,
+            expected_behavior: str = "",
+        ) -> str:
+            return self.tool_change_preflight(
+                target=target,
+                intended_files=intended_files,
+                intended_symbols=intended_symbols,
+                operation_type=operation_type,
+                proposed_dependency_edges=proposed_dependency_edges,
+                expected_behavior=expected_behavior,
+            )
+
+        @self._official_server.tool(
+            name="repodna_inspect_patch",
+            description="Bounded read-only unified diff inspection with path validation and fail-closed in-memory projection.",
+        )
+        def _mcp_inspect_patch(target: str = ".", patch_text: str = "") -> str:
+            return self.tool_inspect_patch(target=target, patch_text=patch_text)
+
+        @self._official_server.tool(
+            name="repodna_change_postflight",
+            description="Static snapshot-backed postflight verification comparing before/after snapshots (does not run repository tests).",
+        )
+        def _mcp_change_postflight(
+            target: str = ".",
+            intended_files: list[str] | None = None,
+            stale_evidence_ids: list[str] | None = None,
+        ) -> str:
+            return self.tool_change_postflight(
+                target=target,
+                intended_files=intended_files,
+                stale_evidence_ids=stale_evidence_ids,
+            )
+
+        @self._official_server.tool(
+            name="repodna_verify_evidence",
+            description="Verify an evidence ID against current repository snapshot and disk state (VERIFIED/STALE/UNAVAILABLE/PARTIAL/INVALID).",
+        )
+        def _mcp_verify_evidence(
+            target: str = ".",
+            evidence_id: str = "",
+            expected_snapshot_id: str | None = None,
+        ) -> str:
+            return self.tool_verify_evidence(
+                target=target,
+                evidence_id=evidence_id,
+                expected_snapshot_id=expected_snapshot_id,
+            )
+
+        @self._official_server.tool(
+            name="repodna_agent_capabilities",
+            description="Discover RepoDNA read-only capabilities, supported languages, tokenizer mode, tool profiles, and resource bounds.",
+        )
+        def _mcp_agent_capabilities() -> str:
+            return self.tool_agent_capabilities()
+
+        # Respect opt-in tool profile on official SDK server too
+        allowlist = PROFILE_ALLOWLISTS.get(self.tool_profile)
+        if allowlist is not None and hasattr(self._official_server, "_tool_manager"):
+            tm = self._official_server._tool_manager
+            if hasattr(tm, "_tools") and isinstance(tm._tools, dict):
+                for tname in list(tm._tools.keys()):
+                    if tname not in allowlist:
+                        tm._tools.pop(tname, None)
+
+    # -------------------------------------------------------------------------
+    # v0.11.0 AI Agent Intelligence Tools (Shared AgentIntelligenceService)
+    # -------------------------------------------------------------------------
+    def _get_agent_service(self, target: str, force: bool = False) -> AgentIntelligenceService:
+        resolved, source_type = self._resolve_target(target)
+        analysis = self.get_analysis(target, force=force)
+        indexer = self._get_or_create_indexer(target, analysis)
+        repo_root = resolved if isinstance(resolved, Path) and source_type == SourceType.LOCAL else None
+        q_report: QualityReport | None = None
+        if repo_root is not None:
+            try:
+                q_report, _, _ = self._run_quality_for_target(target)
+            except Exception:
+                q_report = None
+        return AgentIntelligenceService(
+            analysis=analysis,
+            indexer=indexer,
+            repo_root=repo_root,
+            quality_report=q_report,
+        )
+
+    def tool_task_context(
+        self,
+        target: str = ".",
+        task: str = "",
+        token_budget: int = 2048,
+        target_model: str = "generic",
+        tokenizer: str = "auto",
+        profile: str = "balanced",
+        offset: int = 0,
+        known_block_ids: list[str] | None = None,
+        known_block_hashes: dict[str, str] | None = None,
+        previous_snapshot_id: str | None = None,
+        format: str = "json",
+    ) -> str:
+        svc = self._get_agent_service(target)
+        if known_block_ids or known_block_hashes:
+            delta_req = ContextDeltaRequest(
+                known_block_ids=list(known_block_ids or []),
+                known_block_hashes=dict(known_block_hashes or {}),
+                previous_snapshot_id=previous_snapshot_id,
+            )
+            delta = svc.build_delta_context(
+                task_text=task,
+                delta_req=delta_req,
+                token_budget=token_budget,
+                target_model=target_model,
+                tokenizer_pref=tokenizer,
+                profile=profile,
+            )
+            return delta.model_dump_json(indent=2)
+        pack = svc.build_task_context(
+            task_text=task,
+            token_budget=token_budget,
+            target_model=target_model,
+            tokenizer_pref=tokenizer,
+            profile=profile,
+            offset=offset,
+        )
+        if format.lower() == "markdown":
+            return pack.rendered_markdown
+        return pack.model_dump_json(indent=2)
+
+    def tool_repository_map(
+        self,
+        target: str = ".",
+        mode: str = "overview",
+        task: str | None = None,
+        focus_symbol: str | None = None,
+        token_budget: int = 2048,
+        max_modules: int = 25,
+    ) -> str:
+        svc = self._get_agent_service(target)
+        try:
+            map_mode = RepositoryMapMode(mode.strip().lower())
+        except ValueError:
+            map_mode = RepositoryMapMode.OVERVIEW
+        rmap = svc.compile_repository_map(
+            mode=map_mode,
+            task_text=task,
+            focus_symbol=focus_symbol,
+            token_budget=token_budget,
+            max_modules=max_modules,
+        )
+        return rmap.model_dump_json(indent=2)
+
+    def tool_expand_context(
+        self,
+        target: str = ".",
+        target_type: str = "file",
+        target_id: str = "",
+        snapshot_id: str | None = None,
+        cursor: str | None = None,
+        token_budget: int = 1024,
+        max_lines: int = 80,
+    ) -> str:
+        svc = self._get_agent_service(target)
+        req = ContextExpansionRequest(
+            target_type=ExpansionTargetType(target_type.strip().lower()),
+            target_id=target_id,
+            snapshot_id=snapshot_id,
+            cursor=cursor,
+            token_budget=token_budget,
+            max_lines=max_lines,
+        )
+        return svc.expand_context(req).model_dump_json(indent=2)
+
+    def tool_change_preflight(
+        self,
+        target: str = ".",
+        intended_files: list[str] | None = None,
+        intended_symbols: list[str] | None = None,
+        operation_type: str = "modify",
+        proposed_dependency_edges: list[list[str]] | None = None,
+        expected_behavior: str = "",
+    ) -> str:
+        svc = self._get_agent_service(target)
+        # Save baseline snapshot for subsequent postflight verification
+        self._agent_baseline_snapshots[svc.repo_id] = (svc.snapshot_id, svc.analysis, svc.indexer)
+        edges: list[tuple[str, str]] = [
+            (e[0], e[1]) for e in (proposed_dependency_edges or []) if len(e) == 2
+        ]
+        try:
+            op = ChangeOperationType(operation_type.strip().lower())
+        except ValueError:
+            op = ChangeOperationType.MODIFY
+        intent = ChangeIntent(
+            intended_files=list(intended_files or []),
+            intended_symbols=list(intended_symbols or []),
+            operation_type=op,
+            proposed_dependency_edges=edges,
+            expected_behavior=expected_behavior,
+        )
+        return svc.evaluate_preflight(intent).model_dump_json(indent=2)
+
+    def tool_inspect_patch(self, target: str = ".", patch_text: str = "") -> str:
+        svc = self._get_agent_service(target)
+        return svc.inspect_patch(patch_text).model_dump_json(indent=2)
+
+    def tool_change_postflight(
+        self,
+        target: str = ".",
+        intended_files: list[str] | None = None,
+        stale_evidence_ids: list[str] | None = None,
+    ) -> str:
+        svc = self._get_agent_service(target, force=True)
+        baseline = self._agent_baseline_snapshots.get(svc.repo_id)
+        before_snap_id = baseline[0] if baseline else None
+        before_analysis = baseline[1] if baseline else None
+        before_indexer = baseline[2] if baseline else None
+        intent = ChangeIntent(intended_files=list(intended_files or [])) if intended_files else None
+        res = svc.evaluate_postflight(
+            before_analysis=before_analysis,
+            before_snapshot_id=before_snap_id,
+            before_indexer=before_indexer,
+            change_intent=intent,
+            stale_evidence_ids=stale_evidence_ids,
+        )
+        return res.model_dump_json(indent=2)
+
+    def tool_verify_evidence(
+        self,
+        target: str = ".",
+        evidence_id: str = "",
+        expected_snapshot_id: str | None = None,
+    ) -> str:
+        svc = self._get_agent_service(target)
+        return svc.verify_evidence(
+            evidence_id=evidence_id,
+            expected_snapshot_id=expected_snapshot_id,
+        ).model_dump_json(indent=2)
+
+    def tool_agent_capabilities(self) -> str:
+        return AgentIntelligenceService.get_capabilities(
+            active_tool_profile=self.tool_profile,
+            mcp_sdk_version=MCP_SDK_VERSION,
+            mcp_protocol_version=PROTOCOL_VERSION,
+        ).model_dump_json(indent=2)
+
     def run(self, transport: str = "stdio") -> None:
         """Runs the server. Enforces official Python MCP SDK as standard."""
         if not HAS_OFFICIAL_MCP or self._official_server is None:
@@ -1734,7 +2085,7 @@ class RepoDNAMCPServer:
     # JSON-RPC 2.0 Direct Handling (For fast in-process tests & fallback)
     # -------------------------------------------------------------------------
     def get_tools_list(self) -> list[dict[str, Any]]:
-        return [
+        all_tools: list[dict[str, Any]] = [
             {
                 "name": "repodna_repository_overview",
                 "description": "Provides high-level codebase architecture snapshot, health metrics, and component vitals.",
@@ -2329,6 +2680,8 @@ class RepoDNAMCPServer:
                 },
             },
         ]
+        all_tools.extend(get_agent_mcp_tool_schemas())
+        return filter_tools_by_profile(all_tools, self.tool_profile)
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Direct dispatch for in-process tests and fallback handling."""
@@ -2580,6 +2933,67 @@ class RepoDNAMCPServer:
                     target=target,
                     base_ref=arguments.get("base_ref", "HEAD~1"),
                 )
+            elif name == "repodna_task_context":
+                content = self.tool_task_context(
+                    target=target,
+                    task=str(arguments.get("task", "")),
+                    token_budget=int(arguments.get("token_budget", 2048)),
+                    target_model=str(arguments.get("target_model", "generic")),
+                    tokenizer=str(arguments.get("tokenizer", "auto")),
+                    profile=str(arguments.get("profile", "balanced")),
+                    offset=int(arguments.get("offset", 0)),
+                    known_block_ids=arguments.get("known_block_ids"),
+                    known_block_hashes=arguments.get("known_block_hashes"),
+                    previous_snapshot_id=arguments.get("previous_snapshot_id"),
+                    format=str(arguments.get("format", "json")),
+                )
+            elif name == "repodna_repository_map":
+                content = self.tool_repository_map(
+                    target=target,
+                    mode=str(arguments.get("mode", "overview")),
+                    task=arguments.get("task"),
+                    focus_symbol=arguments.get("focus_symbol"),
+                    token_budget=int(arguments.get("token_budget", 2048)),
+                    max_modules=int(arguments.get("max_modules", 25)),
+                )
+            elif name == "repodna_expand_context":
+                content = self.tool_expand_context(
+                    target=target,
+                    target_type=str(arguments.get("target_type", "file")),
+                    target_id=str(arguments.get("target_id", "")),
+                    snapshot_id=arguments.get("snapshot_id"),
+                    cursor=arguments.get("cursor"),
+                    token_budget=int(arguments.get("token_budget", 1024)),
+                    max_lines=int(arguments.get("max_lines", 80)),
+                )
+            elif name == "repodna_change_preflight":
+                content = self.tool_change_preflight(
+                    target=target,
+                    intended_files=arguments.get("intended_files"),
+                    intended_symbols=arguments.get("intended_symbols"),
+                    operation_type=str(arguments.get("operation_type", "modify")),
+                    proposed_dependency_edges=arguments.get("proposed_dependency_edges"),
+                    expected_behavior=str(arguments.get("expected_behavior", "")),
+                )
+            elif name == "repodna_inspect_patch":
+                content = self.tool_inspect_patch(
+                    target=target,
+                    patch_text=str(arguments.get("patch_text", "")),
+                )
+            elif name == "repodna_change_postflight":
+                content = self.tool_change_postflight(
+                    target=target,
+                    intended_files=arguments.get("intended_files"),
+                    stale_evidence_ids=arguments.get("stale_evidence_ids"),
+                )
+            elif name == "repodna_verify_evidence":
+                content = self.tool_verify_evidence(
+                    target=target,
+                    evidence_id=str(arguments.get("evidence_id", "")),
+                    expected_snapshot_id=arguments.get("expected_snapshot_id"),
+                )
+            elif name == "repodna_agent_capabilities":
+                content = self.tool_agent_capabilities()
 
             else:
                 return {
@@ -2640,11 +3054,14 @@ class RepoDNAMCPServer:
             }
 
         if method == "initialize":
+            req_ver = params.get("protocolVersion") if isinstance(params, dict) else None
+            supported_versions = {"2024-11-05", "2025-03-26", "2025-06-18", "2026-07-28"}
+            negotiated = req_ver if req_ver in supported_versions else PROTOCOL_VERSION
             return {
                 "jsonrpc": "2.0",
                 "id": msg_id,
                 "result": {
-                    "protocolVersion": PROTOCOL_VERSION,
+                    "protocolVersion": negotiated,
                     "capabilities": {"tools": {}},
                     "serverInfo": {
                         "name": SERVER_NAME,
@@ -2693,6 +3110,15 @@ class RepoDNAMCPServer:
             line_str = line.strip()
             if not line_str:
                 continue
+            if len(line_str.encode("utf-8", errors="replace")) > MAX_RESPONSE_BYTES:
+                err_resp = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "Request payload exceeds maximum allowed size."},
+                }
+                sys.stdout.write(json.dumps(err_resp) + "\n")
+                sys.stdout.flush()
+                continue
             try:
                 req = json.loads(line_str)
                 resp = self.handle_request(req)
@@ -2720,9 +3146,15 @@ def main() -> int:
         dest="allowed_roots",
         help="Authorized workspace root directory (can be specified multiple times).",
     )
+    parser.add_argument(
+        "--tool-profile",
+        choices=sorted(VALID_TOOL_PROFILES),
+        default=None,
+        help="Optional tool profile (full [default], minimal, architecture, code-intelligence).",
+    )
     args, _ = parser.parse_known_args()
     roots = [Path(r) for r in args.allowed_roots] if args.allowed_roots else None
-    server = RepoDNAMCPServer(allowed_roots=roots)
+    server = RepoDNAMCPServer(allowed_roots=roots, tool_profile=args.tool_profile)
     server.run(transport="stdio")
     return 0
 
