@@ -925,7 +925,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 {cacheStats ? (
                   <div className="font-mono text-[11px] text-ink mt-0.5" data-testid="cache-stats-summary">
                     {cacheStats.total_repo_snapshots} snaps &bull; {cacheStats.total_file_artifacts} files &bull;{' '}
-                    {(cacheStats.total_size_bytes / (1024 * 1024)).toFixed(2)} MB ({cacheStats.usage_pct}%)
+                    {((cacheStats.physical_disk_bytes ?? cacheStats.total_size_bytes) / (1024 * 1024)).toFixed(2)} MB
+                    {typeof cacheStats.logical_payload_bytes === 'number' && (
+                      <> ({(cacheStats.logical_payload_bytes / (1024 * 1024)).toFixed(2)} MB payload)</>
+                    )}{' '}
+                    ({cacheStats.usage_pct}%)
                   </div>
                 ) : (
                   <div className="text-[11px] text-muted mt-0.5">{t('performance.cacheEmpty')}</div>

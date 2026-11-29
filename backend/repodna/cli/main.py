@@ -1611,7 +1611,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.format == "json":
                 print(perf_stats.model_dump_json(indent=2))
             else:
-                size_mb = perf_stats.total_size_bytes / (1024 * 1024)
+                phys_mb = (perf_stats.physical_disk_bytes or perf_stats.total_size_bytes) / (1024 * 1024)
+                logical_mb = perf_stats.logical_payload_bytes / (1024 * 1024)
+                wal_kb = perf_stats.wal_size_bytes / 1024
                 quota_mb = perf_stats.quota_bytes / (1024 * 1024)
                 lines = [
                     "=" * 76,
@@ -1624,7 +1626,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"Brain Artifacts (L1) : {perf_stats.total_brain_artifacts:,}",
                     f"Repo Snapshots (L2)  : {perf_stats.total_repo_snapshots:,}",
                     f"Tracked Workspaces   : {perf_stats.total_workspaces:,}",
-                    f"Disk Usage / Quota   : {size_mb:.2f} MB / {quota_mb:.1f} MB ({perf_stats.usage_pct:.1f}%)",
+                    f"Physical Disk / Quota: {phys_mb:.2f} MB / {quota_mb:.1f} MB ({perf_stats.usage_pct:.1f}%) [WAL: {wal_kb:.1f} KB]",
+                    f"Logical Payload Size : {logical_mb:.2f} MB (compressed artifacts)",
                     f"Recovered Corruptions: {perf_stats.corrupted_entries_recovered}",
                     "=" * 76,
                 ]

@@ -147,6 +147,10 @@ class CacheStatsReport(BaseModel):
     total_brain_artifacts: int
     total_workspaces: int
     total_size_bytes: int
+    physical_disk_bytes: int = 0
+    logical_payload_bytes: int = 0
+    wal_size_bytes: int = 0
+    free_pages_bytes: int = 0
     quota_bytes: int
     usage_pct: float
     corrupted_entries_recovered: int = 0

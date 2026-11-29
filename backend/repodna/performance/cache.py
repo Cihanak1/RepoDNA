@@ -45,6 +45,11 @@ _BUSY_TIMEOUT_MS = 5000
 _TRANSIENT_RETRY_ATTEMPTS = 3
 _SQLITE_CHUNK = 400
 
+# Bounded decompression limits (prevents zip-bomb RAM exhaustion while supporting large valid artifacts)
+MAX_FILE_ARTIFACT_DECOMPRESSED_BYTES = 16 * 1024 * 1024  # 16 MB
+MAX_BRAIN_ARTIFACT_DECOMPRESSED_BYTES = 32 * 1024 * 1024  # 32 MB
+MAX_SNAPSHOT_DECOMPRESSED_BYTES = 128 * 1024 * 1024  # 128 MB
+
 _T = TypeVar("_T")
 
 # Primary SQLite error codes (extended codes mask to primary via `code & 0xFF`)
@@ -162,9 +167,36 @@ def _compress_json(payload_json: str) -> tuple[bytes, str]:
     return compressed, digest
 
 
-def _decompress_json(compressed: bytes, expected_sha256: str) -> str | None:
+def _decompress_json(
+    compressed: bytes,
+    expected_sha256: str,
+    max_decompressed_bytes: int = MAX_SNAPSHOT_DECOMPRESSED_BYTES,
+) -> str | None:
+    """
+    Safely decompress a zlib JSON payload with strict upper-bound memory protection.
+
+    Rejects:
+    - Oversized outputs (zip bombs / manipulated streams exceeding `max_decompressed_bytes`)
+    - Truncated zlib streams (`not decompressor.eof`)
+    - Malformed zlib streams (`zlib.error`)
+    - SHA-256 checksum mismatches
+    - Invalid UTF-8 sequences
+    """
+    if not isinstance(compressed, (bytes, bytearray, memoryview)) or not compressed:
+        return None
+    limit = max(1, int(max_decompressed_bytes))
     try:
-        raw_bytes = zlib.decompress(compressed)
+        decomp = zlib.decompressobj()
+        chunk = decomp.decompress(compressed, limit + 1)
+        if len(chunk) > limit or decomp.unconsumed_tail:
+            return None
+        remaining = limit - len(chunk)
+        tail = decomp.flush(remaining + 1)
+        if len(chunk) + len(tail) > limit:
+            return None
+        if not decomp.eof:
+            return None
+        raw_bytes = chunk + tail if tail else chunk
     except zlib.error:
         return None
     if hashlib.sha256(raw_bytes).hexdigest() != expected_sha256:
@@ -268,6 +300,13 @@ class PersistentPerformanceCache:
     def _init_schema_locked(self) -> None:
         conn = self._connect()
         try:
+            # Enable incremental auto-vacuum on brand-new databases so freed pages can be reclaimed without full VACUUM
+            page_count_row = conn.execute("PRAGMA page_count;").fetchone()
+            if page_count_row and int(page_count_row[0]) == 0:
+                try:
+                    conn.execute("PRAGMA auto_vacuum = INCREMENTAL;")
+                except sqlite3.Error:
+                    pass
             conn.execute("BEGIN IMMEDIATE;")
             conn.execute(
                 """
@@ -539,7 +578,9 @@ class PersistentPerformanceCache:
                         chunk,
                     ).fetchall()
                     for akey, blob, sha in rows:
-                        raw_json = _decompress_json(blob, sha)
+                        raw_json = _decompress_json(
+                            blob, sha, max_decompressed_bytes=MAX_FILE_ARTIFACT_DECOMPRESSED_BYTES
+                        )
                         if raw_json is None:
                             corrupted_keys.append(akey)
                             continue
@@ -671,7 +712,9 @@ class PersistentPerformanceCache:
                         chunk,
                     ).fetchall()
                     for bkey, blob, sha in rows:
-                        raw_json = _decompress_json(blob, sha)
+                        raw_json = _decompress_json(
+                            blob, sha, max_decompressed_bytes=MAX_BRAIN_ARTIFACT_DECOMPRESSED_BYTES
+                        )
                         if raw_json is None:
                             corrupted_keys.append(bkey)
                             continue
@@ -971,8 +1014,72 @@ class PersistentPerformanceCache:
     # Quota, Lifecycle, Stats & Maintenance
     # -------------------------------------------------------------------------
 
+    def _measure_physical_disk_bytes(self) -> tuple[int, int]:
+        """Return (total_physical_bytes_across_db_wal_shm, wal_bytes)."""
+        total = 0
+        wal_bytes = 0
+        for suffix in ("", "-wal", "-shm"):
+            p = Path(f"{self.db_path}{suffix}")
+            try:
+                if p.exists():
+                    sz = p.stat().st_size
+                    total += sz
+                    if suffix == "-wal":
+                        wal_bytes = sz
+            except OSError:
+                pass
+        return total, wal_bytes
+
+    def _measure_free_pages_bytes(self, conn: sqlite3.Connection) -> int:
+        try:
+            page_sz = int(conn.execute("PRAGMA page_size;").fetchone()[0])
+            free_cnt = int(conn.execute("PRAGMA freelist_count;").fetchone()[0])
+            return max(0, page_sz * free_cnt)
+        except sqlite3.Error:
+            return 0
+
+    def _try_checkpoint_and_reclaim(self, conn: sqlite3.Connection, *, allow_vacuum: bool = False) -> None:
+        """
+        Safely checkpoint WAL and reclaim freed pages without disrupting concurrent readers.
+        Never runs VACUUM unconditionally; only runs bounded VACUUM when explicitly permitted,
+        freelist waste is significant, and no lock contention exists.
+        """
+        try:
+            conn.execute("PRAGMA incremental_vacuum;")
+        except sqlite3.Error:
+            pass
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        except sqlite3.Error:
+            pass
+
+        if not allow_vacuum:
+            return
+
+        phys_now, _ = self._measure_physical_disk_bytes()
+        if phys_now <= self.quota_bytes:
+            return
+
+        free_bytes = self._measure_free_pages_bytes(conn)
+        min_waste = max(32 * 1024, int(self.quota_bytes * 0.15))
+        cooldown_ok = (time.monotonic() - self._last_compaction_at >= 5.0) or (
+            self.quota_bytes <= 4 * 1024 * 1024
+        )
+        if free_bytes >= min_waste and cooldown_ok:
+            try:
+                conn.execute("VACUUM;")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                self._last_compaction_at = time.monotonic()
+            except sqlite3.Error:
+                # Concurrent reader/writer active: skip compaction safely without failing!
+                pass
+
     def _enforce_quota_if_needed(self) -> int:
-        """Evict least-recently-used entries across cache tables when total payload bytes exceed quota."""
+        """
+        Enforce cache storage quota against BOTH physical disk usage (DB + WAL + SHM)
+        and logical payload bytes. Uses WAL checkpointing, LRU eviction, incremental vacuum,
+        and controlled compaction (never VACUUM on every write).
+        """
         if self._disabled:
             return 0
         evicted = 0
@@ -987,45 +1094,81 @@ class PersistentPerformanceCache:
                         COALESCE((SELECT SUM(size_bytes) FROM brain_artifacts), 0);
                     """
                 ).fetchone()
-                total_bytes = int(sizes[0]) if sizes and sizes[0] else 0
-                if total_bytes <= self.quota_bytes:
+                logical_bytes = int(sizes[0]) if sizes and sizes[0] else 0
+                physical_bytes, wal_bytes = self._measure_physical_disk_bytes()
+
+                if logical_bytes <= self.quota_bytes and physical_bytes <= self.quota_bytes:
                     return 0
 
-                target_bytes = int(self.quota_bytes * 0.85)
-                conn.execute("BEGIN IMMEDIATE;")
-                # 1. Evict oldest snapshots first (largest single blobs)
-                for snap_key, sz in conn.execute(
-                    "SELECT snapshot_key, size_bytes FROM repo_snapshots ORDER BY last_accessed_at ASC;"
-                ).fetchall():
-                    if total_bytes <= target_bytes:
-                        break
-                    conn.execute("DELETE FROM repo_snapshots WHERE snapshot_key = ?;", (snap_key,))
-                    total_bytes -= int(sz)
-                    evicted += 1
+                # Step 1: If WAL growth alone caused physical usage to exceed quota, checkpoint first
+                if physical_bytes > self.quota_bytes and wal_bytes > 0:
+                    try:
+                        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                    except sqlite3.Error:
+                        pass
+                    physical_bytes, _ = self._measure_physical_disk_bytes()
+                    if logical_bytes <= self.quota_bytes and physical_bytes <= self.quota_bytes:
+                        return 0
 
-                # 2. Evict oldest brain artifacts
-                if total_bytes > target_bytes:
-                    for bkey, sz in conn.execute(
-                        "SELECT brain_key, size_bytes FROM brain_artifacts ORDER BY last_accessed_at ASC;"
-                    ).fetchall():
-                        if total_bytes <= target_bytes:
+                # Step 2: Evict LRU rows to bring logical and physical footprint cleanly below target
+                target_logical = int(self.quota_bytes * 0.75)
+                excess_to_free = max(
+                    logical_bytes - target_logical,
+                    physical_bytes - target_logical,
+                    0,
+                )
+                freed_logical = 0
+
+                if excess_to_free > 0:
+                    conn.execute("BEGIN IMMEDIATE;")
+                    # 1. Evict oldest snapshots first (largest single blobs)
+                    snap_rows = conn.execute(
+                        "SELECT snapshot_key, size_bytes FROM repo_snapshots ORDER BY last_accessed_at ASC;"
+                    ).fetchall()
+                    for idx, (snap_key, sz) in enumerate(snap_rows):
+                        if freed_logical >= excess_to_free and logical_bytes <= target_logical:
                             break
-                        conn.execute("DELETE FROM brain_artifacts WHERE brain_key = ?;", (bkey,))
-                        total_bytes -= int(sz)
+                        if idx == len(snap_rows) - 1 and int(sz) <= target_logical and logical_bytes <= target_logical:
+                            break
+                        conn.execute("DELETE FROM repo_snapshots WHERE snapshot_key = ?;", (snap_key,))
+                        logical_bytes = max(0, logical_bytes - int(sz))
+                        freed_logical += int(sz)
                         evicted += 1
 
-                # 3. Evict oldest file artifacts
-                if total_bytes > target_bytes:
-                    for akey, sz in conn.execute(
-                        "SELECT artifact_key, size_bytes FROM file_artifacts ORDER BY last_accessed_at ASC;"
-                    ).fetchall():
-                        if total_bytes <= target_bytes:
-                            break
-                        conn.execute("DELETE FROM file_artifacts WHERE artifact_key = ?;", (akey,))
-                        total_bytes -= int(sz)
-                        evicted += 1
+                    # 2. Evict oldest brain artifacts
+                    if freed_logical < excess_to_free or logical_bytes > target_logical:
+                        brain_rows = conn.execute(
+                            "SELECT brain_key, size_bytes FROM brain_artifacts ORDER BY last_accessed_at ASC;"
+                        ).fetchall()
+                        for idx, (bkey, sz) in enumerate(brain_rows):
+                            if freed_logical >= excess_to_free and logical_bytes <= target_logical:
+                                break
+                            if idx == len(brain_rows) - 1 and int(sz) <= target_logical and logical_bytes <= target_logical:
+                                break
+                            conn.execute("DELETE FROM brain_artifacts WHERE brain_key = ?;", (bkey,))
+                            logical_bytes = max(0, logical_bytes - int(sz))
+                            freed_logical += int(sz)
+                            evicted += 1
 
-                conn.execute("COMMIT;")
+                    # 3. Evict oldest file artifacts (preserving the newest entry if it fits within target)
+                    if freed_logical < excess_to_free or logical_bytes > target_logical:
+                        file_rows = conn.execute(
+                            "SELECT artifact_key, size_bytes FROM file_artifacts ORDER BY last_accessed_at ASC;"
+                        ).fetchall()
+                        for idx, (akey, sz) in enumerate(file_rows):
+                            if freed_logical >= excess_to_free and logical_bytes <= target_logical:
+                                break
+                            if idx == len(file_rows) - 1 and int(sz) <= target_logical and logical_bytes <= target_logical:
+                                break
+                            conn.execute("DELETE FROM file_artifacts WHERE artifact_key = ?;", (akey,))
+                            logical_bytes = max(0, logical_bytes - int(sz))
+                            freed_logical += int(sz)
+                            evicted += 1
+
+                    conn.execute("COMMIT;")
+
+                # Step 3: Reclaim freed pages and truncate WAL (controlled compaction only if still over quota)
+                self._try_checkpoint_and_reclaim(conn, allow_vacuum=True)
             except Exception:
                 try:
                     conn.execute("ROLLBACK;")
@@ -1039,7 +1182,7 @@ class PersistentPerformanceCache:
         return evicted
 
     def get_stats(self) -> CacheStatsReport:
-        """Return comprehensive storage, workspace, and quota telemetry."""
+        """Return comprehensive physical disk, logical payload, workspace, and quota telemetry."""
         if self._disabled or not self.db_path.exists():
             return CacheStatsReport(
                 cache_dir=str(self.cache_dir),
@@ -1050,6 +1193,10 @@ class PersistentPerformanceCache:
                 total_brain_artifacts=0,
                 total_workspaces=0,
                 total_size_bytes=0,
+                physical_disk_bytes=0,
+                logical_payload_bytes=0,
+                wal_size_bytes=0,
+                free_pages_bytes=0,
                 quota_bytes=self.quota_bytes,
                 usage_pct=0.0,
                 corrupted_entries_recovered=self._corrupted_recovered,
@@ -1062,6 +1209,16 @@ class PersistentPerformanceCache:
                 fa_count = int(conn.execute("SELECT COUNT(*) FROM file_artifacts;").fetchone()[0])
                 rs_count = int(conn.execute("SELECT COUNT(*) FROM repo_snapshots;").fetchone()[0])
                 ba_count = int(conn.execute("SELECT COUNT(*) FROM brain_artifacts;").fetchone()[0])
+                logical_row = conn.execute(
+                    """
+                    SELECT
+                        COALESCE((SELECT SUM(size_bytes) FROM file_artifacts), 0) +
+                        COALESCE((SELECT SUM(size_bytes) FROM repo_snapshots), 0) +
+                        COALESCE((SELECT SUM(size_bytes) FROM brain_artifacts), 0);
+                    """
+                ).fetchone()
+                logical_bytes = int(logical_row[0]) if logical_row and logical_row[0] else 0
+                free_pages_bytes = self._measure_free_pages_bytes(conn)
                 ws_rows = conn.execute(
                     """
                     SELECT repo_identity, MAX(repo_label), COUNT(*), SUM(size_bytes), MAX(last_accessed_at)
@@ -1073,14 +1230,7 @@ class PersistentPerformanceCache:
             finally:
                 conn.close()
 
-            disk_bytes = 0
-            for suffix in ("", "-wal", "-shm"):
-                p = Path(f"{self.db_path}{suffix}")
-                try:
-                    if p.exists():
-                        disk_bytes += p.stat().st_size
-                except OSError:
-                    pass
+            disk_bytes, wal_bytes = self._measure_physical_disk_bytes()
 
             workspaces = [
                 WorkspaceCacheSummary(
@@ -1103,6 +1253,10 @@ class PersistentPerformanceCache:
                 total_brain_artifacts=ba_count,
                 total_workspaces=len(workspaces),
                 total_size_bytes=disk_bytes,
+                physical_disk_bytes=disk_bytes,
+                logical_payload_bytes=logical_bytes,
+                wal_size_bytes=wal_bytes,
+                free_pages_bytes=free_pages_bytes,
                 quota_bytes=self.quota_bytes,
                 usage_pct=min(100.0, usage_pct),
                 corrupted_entries_recovered=self._corrupted_recovered,
@@ -1119,6 +1273,10 @@ class PersistentPerformanceCache:
                 total_brain_artifacts=0,
                 total_workspaces=0,
                 total_size_bytes=0,
+                physical_disk_bytes=0,
+                logical_payload_bytes=0,
+                wal_size_bytes=0,
+                free_pages_bytes=0,
                 quota_bytes=self.quota_bytes,
                 usage_pct=0.0,
                 corrupted_entries_recovered=self._corrupted_recovered,

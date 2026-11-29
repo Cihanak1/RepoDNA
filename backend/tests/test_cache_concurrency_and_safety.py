@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import multiprocessing
 import os
 import sqlite3
 import time
+import zlib
 from pathlib import Path
 
 import pytest
 
 from repodna.performance.cache import (
     PersistentPerformanceCache,
+    _compress_json,
     _cross_process_recovery_lock,
+    _decompress_json,
     classify_sqlite_error,
 )
 from repodna.performance.identity import CACHE_SCHEMA_VERSION
@@ -241,3 +245,90 @@ def test_real_multiprocessing_concurrent_readers_and_writers_integrity(tmp_path:
     stats = final_cache.get_stats()
     assert stats.total_file_artifacts == 30
     time.sleep(0.01)
+
+
+def test_bounded_decompression_rejects_oversized_truncated_malformed_and_checksum_mismatch(
+    tmp_path: Path,
+) -> None:
+    # 1. Valid payload within bound succeeds
+    valid_json = '{"ok": true, "items": [' + ",".join(str(i) for i in range(2000)) + "]}"
+    comp, sha = _compress_json(valid_json)
+    assert _decompress_json(comp, sha, max_decompressed_bytes=len(valid_json.encode()) + 64) == valid_json
+
+    # 2. Oversized zip-bomb payload (12 MB of zeros compresses to ~12 KB) MUST be rejected under 64 KB cap!
+    bomb_raw = b"0" * (12 * 1024 * 1024)
+    bomb_comp = zlib.compress(bomb_raw, level=9)
+    bomb_sha = hashlib.sha256(bomb_raw).hexdigest()
+    assert len(bomb_comp) < 64 * 1024  # Highly compressible bomb
+    assert _decompress_json(bomb_comp, bomb_sha, max_decompressed_bytes=64 * 1024) is None
+
+    # 3. Truncated zlib stream MUST be rejected (eof=False)
+    truncated = comp[:-6]
+    assert _decompress_json(truncated, sha, max_decompressed_bytes=1024 * 1024) is None
+
+    # 4. Malformed zlib bytes MUST be rejected
+    assert _decompress_json(b"\x78\x9cINVALID_ZLIB_BYTES", sha, max_decompressed_bytes=1024 * 1024) is None
+
+    # 5. Checksum mismatch MUST be rejected
+    assert _decompress_json(comp, "0" * 64, max_decompressed_bytes=1024 * 1024) is None
+
+    # 6. End-to-end: oversized blob injected into SQLite file_artifacts is rejected and purged cleanly
+    cache_dir = tmp_path / "bomb_cache"
+    cache = PersistentPerformanceCache(cache_dir=cache_dir)
+    assert cache.put_file_artifacts_many({"normal_k": _make_artifact("normal")}) is True
+    # Craft an artifact payload > 16 MB compressed to ~20 KB and inject into SQLite
+    huge_raw = b'{"x":"' + (b"a" * (17 * 1024 * 1024)) + b'"}'
+    huge_comp = zlib.compress(huge_raw, level=9)
+    huge_sha = hashlib.sha256(huge_raw).hexdigest()
+    conn = sqlite3.connect(str(cache.db_path))
+    conn.execute(
+        "UPDATE file_artifacts SET payload_compressed = ?, payload_sha256 = ? WHERE artifact_key = 'normal_k';",
+        (huge_comp, huge_sha),
+    )
+    conn.commit()
+    conn.close()
+
+    found, corrupted = cache.get_file_artifacts_many(["normal_k"])
+    assert found == {}
+    assert corrupted == 1
+    assert cache.get_stats().total_file_artifacts == 0
+
+
+def test_physical_disk_quota_enforces_physical_bounds_and_reports_logical_vs_physical(
+    tmp_path: Path,
+) -> None:
+    cache_dir = tmp_path / "quota_small"
+    # Small 128 KB physical quota for deterministic eviction + checkpoint + compaction test
+    quota = 128 * 1024
+    cache = PersistentPerformanceCache(cache_dir=cache_dir, quota_bytes=quota)
+
+    # Write multiple distinct incompressible-ish artifacts so physical DB + WAL grows past 128 KB
+    for batch_idx in range(16):
+        # Create unique pseudo-random warning text per batch so zlib compression stays ~8-12 KB per item
+        rand_text = os.urandom(9000).hex()
+        art = CachedFileArtifact(
+            schema_version=CACHE_SCHEMA_VERSION,
+            content_sha256=f"{batch_idx:064x}",
+            language="Python",
+            support_level=LanguageSupportLevel.FULL_AST,
+            lines_total=50,
+            lines_code=40,
+            lines_comment=5,
+            lines_blank=5,
+            raw_imports=[],
+            symbols=[],
+            parser_used="tree-sitter",
+            secret_warnings=[rand_text],
+        )
+        assert cache.put_file_artifacts_many({f"quota_k_{batch_idx}": art}) is True
+
+    stats = cache.get_stats()
+    # Both physical_disk_bytes and logical_payload_bytes are honestly populated
+    assert stats.physical_disk_bytes == stats.total_size_bytes
+    assert stats.physical_disk_bytes > 0
+    assert stats.logical_payload_bytes > 0
+    assert stats.logical_payload_bytes <= quota
+    # Physical disk footprint (DB + WAL + SHM) was actively bounded by eviction + checkpoint/compaction
+    assert stats.total_file_artifacts < 16
+    assert stats.physical_disk_bytes <= quota * 1.5  # Allows fixed SQLite header/index/SHM page overhead
+

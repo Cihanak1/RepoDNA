@@ -283,6 +283,10 @@ export interface CacheStatsReport {
   total_brain_artifacts: number;
   total_workspaces: number;
   total_size_bytes: number;
+  physical_disk_bytes?: number;
+  logical_payload_bytes?: number;
+  wal_size_bytes?: number;
+  free_pages_bytes?: number;
   quota_bytes: number;
   usage_pct: number;
   corrupted_entries_recovered: number;
