@@ -290,22 +290,35 @@ class AgentInstaller:
         data: dict[str, Any] = {}
         if path.exists():
             shutil.copy2(path, str(path) + ".bak")
-            try:
-                raw = path.read_text(encoding="utf-8").strip()
-                if raw:
-                    data = json.loads(raw)
-            except Exception:
-                data = {}
+            raw = path.read_text(encoding="utf-8").strip()
+            if raw:
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        f"Existing MCP config '{path}' contains invalid JSON ({exc}). "
+                        f"Refusing to overwrite; backup preserved at '{path}.bak'."
+                    ) from exc
+                if not isinstance(parsed, dict):
+                    raise ValueError(
+                        f"Existing MCP config '{path}' must be a JSON object. Refusing to overwrite."
+                    )
+                data = parsed
 
         servers_key = "mcpServers" if "mcpServers" in data or path.name == "mcp_config.json" else "servers"
         if servers_key not in data or not isinstance(data[servers_key], dict):
             data[servers_key] = {}
 
-        data[servers_key]["repodna"] = {
+        # Preserve all existing user MCP entries and credentials; only update the 'repodna' entry
+        existing_entry = data[servers_key].get("repodna")
+        new_entry = {
             "command": python_exec,
             "args": ["-m", "repodna.mcp", "--allowed-root", str(self.repo_root)],
             "cwd": str(self.repo_root),
         }
+        if existing_entry == new_entry:
+            return
+        data[servers_key]["repodna"] = new_entry
         _atomic_write_text(path, json.dumps(data, indent=2), encoding="utf-8")
 
     def repair(self) -> dict[str, Any]:
