@@ -26,6 +26,7 @@ export interface ModuleNodeData extends Record<string, unknown> {
   isPackageCluster?: boolean;
   clusterFileCount?: number;
   representativeFileId?: string;
+  isLiveChanged?: boolean;
 }
 
 export function normalizeSearchText(text: string): string {
@@ -250,13 +251,103 @@ export function computeBaseGraphLayout(
   return { targetFiles, targetEdges, positions, clusterRepMap, fileToClusterMap };
 }
 
+/**
+ * Incrementally merge a newly arrived graph snapshot onto an existing layout so
+ * surviving nodes preserve their exact (x, y) coordinates during live updates.
+ * Newly added nodes are placed deterministically near connected existing neighbors
+ * (or fallback computed coordinates) with simple collision avoidance.
+ */
+export function mergeIncrementalBaseLayout(
+  previousLayout: BaseGraphLayout | null,
+  files: FileNode[],
+  edges: DependencyEdge[],
+  layoutMode: LayoutMode,
+  densityMode: GraphDensityMode = 'balanced',
+  groupingMode: GraphGroupingMode = 'files'
+): BaseGraphLayout {
+  const fresh = computeBaseGraphLayout(files, edges, layoutMode, densityMode, groupingMode);
+  if (!previousLayout || previousLayout.positions.size === 0) {
+    return fresh;
+  }
+
+  const mergedPositions = new Map<string, { x: number; y: number }>();
+  const occupied = new Set<string>();
+  const bucketKey = (x: number, y: number) => `${Math.round(x / 140)}:${Math.round(y / 80)}`;
+
+  // 1. Preserve exact positions of all surviving nodes
+  for (const f of fresh.targetFiles) {
+    const prevPos = previousLayout.positions.get(f.id);
+    if (prevPos) {
+      mergedPositions.set(f.id, { x: prevPos.x, y: prevPos.y });
+      occupied.add(bucketKey(prevPos.x, prevPos.y));
+    }
+  }
+
+  // 2. Place newly added nodes near connected surviving neighbors without scrambling the graph
+  const adj = new Map<string, string[]>();
+  for (const e of fresh.targetEdges) {
+    const srcList = adj.get(e.source) ?? [];
+    srcList.push(e.target);
+    adj.set(e.source, srcList);
+    const dstList = adj.get(e.target) ?? [];
+    dstList.push(e.source);
+    adj.set(e.target, dstList);
+  }
+
+  for (const f of fresh.targetFiles) {
+    if (mergedPositions.has(f.id)) continue;
+
+    const neighbors = adj.get(f.id) ?? [];
+    const anchorCoords: Array<{ x: number; y: number }> = [];
+    for (const nb of neighbors) {
+      const p = mergedPositions.get(nb);
+      if (p) anchorCoords.push(p);
+    }
+
+    let candX: number;
+    let candY: number;
+    if (anchorCoords.length > 0) {
+      candX = Math.round(
+        anchorCoords.reduce((acc, p) => acc + p.x, 0) / anchorCoords.length + 280
+      );
+      candY = Math.round(
+        anchorCoords.reduce((acc, p) => acc + p.y, 0) / anchorCoords.length + 40
+      );
+    } else {
+      const fallback = fresh.positions.get(f.id) ?? { x: 0, y: 0 };
+      candX = fallback.x;
+      candY = fallback.y;
+    }
+
+    let step = 0;
+    while (occupied.has(bucketKey(candX, candY)) && step < 24) {
+      step += 1;
+      candY += 135;
+      if (step % 4 === 0) {
+        candX += 300;
+        candY -= 4 * 135;
+      }
+    }
+
+    mergedPositions.set(f.id, { x: candX, y: candY });
+    occupied.add(bucketKey(candX, candY));
+  }
+
+  return {
+    ...fresh,
+    positions: mergedPositions,
+  };
+}
+
 export function applySelectionToLayout(
   baseLayout: BaseGraphLayout,
   selectedFileId: string | null,
   neighborIds: Set<string>,
   highlightCycles: boolean,
   densityMode: GraphDensityMode = 'balanced',
-  groupingMode: GraphGroupingMode = 'files'
+  groupingMode: GraphGroupingMode = 'files',
+  changedNodeIds?: Set<string>,
+  changedEdgeKeys?: Set<string>
 ): {
   nodes: Node<ModuleNodeData>[];
   edges: Edge[];
@@ -316,6 +407,7 @@ export function applySelectionToLayout(
         highlightCycles,
         isPackageCluster: isCluster,
         representativeFileId: clusterRepMap.get(file.id),
+        isLiveChanged: Boolean(changedNodeIds && changedNodeIds.has(file.id)),
       },
     };
   });
@@ -324,12 +416,17 @@ export function applySelectionToLayout(
 
   const flowEdges: Edge[] = visibleEdges.map((edge) => {
     const isCycleEdge = edge.in_cycle && highlightCycles;
+    const isLiveChangedEdge = Boolean(
+      changedEdgeKeys && changedEdgeKeys.has(`${edge.source}->${edge.target}`)
+    );
     const isFocusedEdge =
       effectiveSelectedId !== null &&
       (edge.source === effectiveSelectedId || edge.target === effectiveSelectedId);
 
     const strokeColor = isCycleEdge
       ? 'var(--danger)'
+      : isLiveChangedEdge
+      ? 'var(--success)'
       : isFocusedEdge
       ? 'var(--brand-accent)'
       : 'var(--edge-color)';
@@ -347,8 +444,8 @@ export function applySelectionToLayout(
       labelBgStyle: { fill: 'var(--bg-panel)', rx: 4, ry: 4 },
       style: {
         stroke: strokeColor,
-        strokeWidth: isCycleEdge ? 2.5 : isFocusedEdge ? 2.2 : 1.4,
-        opacity: effectiveSelectedId && !isFocusedEdge && !isCycleEdge ? 0.35 : 0.92,
+        strokeWidth: isCycleEdge ? 2.5 : isLiveChangedEdge ? 2.4 : isFocusedEdge ? 2.2 : 1.4,
+        opacity: effectiveSelectedId && !isFocusedEdge && !isCycleEdge && !isLiveChangedEdge ? 0.35 : 0.92,
       },
       markerEnd: {
         type: MarkerType.ArrowClosed,
