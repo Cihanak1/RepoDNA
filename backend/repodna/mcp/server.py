@@ -50,6 +50,12 @@ from repodna.passport.generator import (
 )
 from repodna.passport.models import RepositoryPassport, RepositoryPassportV2
 from repodna.performance.identity import compute_repo_identity
+from repodna.quality import (
+    FindingStatus,
+    QualityIntelligenceEngine,
+    QualityReport,
+    compute_symbol_impact,
+)
 from repodna.schemas.models import AnalysisResult, ScanLimits, ScanRequest, SourceType
 from repodna.security.validators import (
     SecurityValidationError,
@@ -1119,6 +1125,195 @@ class RepoDNAMCPServer:
         return rendered
 
     # -------------------------------------------------------------------------
+    # Deep Code Intelligence Read-Only MCP Tools (v0.10.0)
+    # -------------------------------------------------------------------------
+    def _run_quality_for_target(self, target: str) -> tuple[QualityReport, SymbolIndexer, AnalysisResult]:
+        resolved, _ = self._resolve_target(target)
+        analysis = self.get_analysis(target)
+        indexer = self._get_or_create_indexer(resolved, analysis)
+        report = QualityIntelligenceEngine.analyze(
+            root_path=resolved,
+            analysis=analysis,
+            indexer=indexer,
+            use_cache=True,
+        )
+        return report, indexer, analysis
+
+    def tool_code_quality(self, target: str = ".", format: str = "json") -> str:
+        report, _, _ = self._run_quality_for_target(target)
+        active = [f for f in report.findings if f.status == FindingStatus.ACTIVE]
+        payload = {
+            "repo_name": report.repo_name,
+            "snapshot_identity": report.snapshot_identity,
+            "ruleset_fingerprint": report.ruleset_fingerprint,
+            "cache_hit": report.cache_hit,
+            "supported_files_count": report.supported_files_count,
+            "unsupported_files_count": report.unsupported_files_count,
+            "syntax_error_files_count": report.syntax_error_files_count,
+            "active_findings_count": len(active),
+            "complexity_symbols_count": len(report.complexity_metrics),
+            "clone_groups_count": report.duplicates.total_clone_groups,
+            "unused_candidates_count": len(report.unused_candidates),
+            "security_signals_count": len(report.security_signals),
+            "technical_debt": report.technical_debt.model_dump(mode="json"),
+            "limitations": report.limitations,
+        }
+        if format == "text":
+            return (
+                f"RepoDNA Code Quality ({report.repo_name}): {len(active)} active findings, "
+                f"{report.duplicates.total_clone_groups} clone groups, "
+                f"{len(report.unused_candidates)} unused candidates, "
+                f"debt_index={report.technical_debt.total_debt_index}."
+            )
+        return json.dumps(payload, indent=2)
+
+    def tool_get_quality_findings(
+        self,
+        target: str = ".",
+        category: str | None = None,
+        severity: str | None = None,
+        language: str | None = None,
+        offset: int = 0,
+        limit: int = 25,
+    ) -> str:
+        report, _, _ = self._run_quality_for_target(target)
+        items = report.findings
+        if category:
+            items = [f for f in items if f.category.value == category.lower()]
+        if severity:
+            items = [f for f in items if f.severity.value == severity.lower()]
+        if language:
+            items = [f for f in items if f.language.lower() == language.lower()]
+        bounded_limit = max(1, min(100, int(limit)))
+        bounded_offset = max(0, int(offset))
+        return json.dumps(
+            {
+                "ruleset_fingerprint": report.ruleset_fingerprint,
+                "snapshot_identity": report.snapshot_identity,
+                "total": len(items),
+                "offset": bounded_offset,
+                "limit": bounded_limit,
+                "items": [f.model_dump(mode="json") for f in items[bounded_offset : bounded_offset + bounded_limit]],
+            },
+            indent=2,
+        )
+
+    def tool_symbol_complexity(
+        self,
+        target: str = ".",
+        language: str | None = None,
+        file_path: str | None = None,
+        offset: int = 0,
+        limit: int = 25,
+    ) -> str:
+        report, _, _ = self._run_quality_for_target(target)
+        items = report.complexity_metrics
+        if language:
+            items = [m for m in items if m.language.lower() == language.lower()]
+        if file_path:
+            fp_l = file_path.replace("\\", "/").lower()
+            items = [m for m in items if fp_l in m.file_path.lower()]
+        bounded_limit = max(1, min(100, int(limit)))
+        bounded_offset = max(0, int(offset))
+        return json.dumps(
+            {
+                "methodology": "mccabe_cyclomatic_v1+repodna_nesting_weighted_v1",
+                "total": len(items),
+                "offset": bounded_offset,
+                "limit": bounded_limit,
+                "items": [m.model_dump(mode="json") for m in items[bounded_offset : bounded_offset + bounded_limit]],
+            },
+            indent=2,
+        )
+
+    def tool_find_duplicates(
+        self, target: str = ".", language: str | None = None, offset: int = 0, limit: int = 20
+    ) -> str:
+        report, _, _ = self._run_quality_for_target(target)
+        groups = report.duplicates.groups
+        if language:
+            groups = [g for g in groups if g.language.lower() == language.lower()]
+        bounded_limit = max(1, min(50, int(limit)))
+        bounded_offset = max(0, int(offset))
+        return json.dumps(
+            {
+                "min_tokens_threshold": report.duplicates.min_tokens_threshold,
+                "incomplete_coverage": report.duplicates.incomplete_coverage,
+                "incomplete_reason": report.duplicates.incomplete_reason,
+                "total": len(groups),
+                "offset": bounded_offset,
+                "limit": bounded_limit,
+                "items": [g.model_dump(mode="json") for g in groups[bounded_offset : bounded_offset + bounded_limit]],
+            },
+            indent=2,
+        )
+
+    def tool_unused_candidates(
+        self, target: str = ".", language: str | None = None, offset: int = 0, limit: int = 25
+    ) -> str:
+        report, _, _ = self._run_quality_for_target(target)
+        items = report.unused_candidates
+        if language:
+            items = [u for u in items if u.language.lower() == language.lower()]
+        bounded_limit = max(1, min(100, int(limit)))
+        bounded_offset = max(0, int(offset))
+        return json.dumps(
+            {
+                "disclosure": "Conservative unused-code review candidates only; absence of static references does not prove dead code.",
+                "total": len(items),
+                "offset": bounded_offset,
+                "limit": bounded_limit,
+                "items": [u.model_dump(mode="json") for u in items[bounded_offset : bounded_offset + bounded_limit]],
+            },
+            indent=2,
+        )
+
+    def tool_test_relationships(
+        self, target: str = ".", relationship: str | None = None, offset: int = 0, limit: int = 25
+    ) -> str:
+        report, _, _ = self._run_quality_for_target(target)
+        tm = report.test_mapping
+        items = tm.entries
+        if relationship:
+            items = [e for e in items if e.relationship_kind.value == relationship.lower()]
+        bounded_limit = max(1, min(100, int(limit)))
+        bounded_offset = max(0, int(offset))
+        return json.dumps(
+            {
+                "methodology": tm.methodology,
+                "disclosure": tm.disclosure,
+                "total_test_files": tm.total_test_files,
+                "ecosystems_detected": tm.ecosystems_detected,
+                "total": len(items),
+                "offset": bounded_offset,
+                "limit": bounded_limit,
+                "items": [e.model_dump(mode="json") for e in items[bounded_offset : bounded_offset + bounded_limit]],
+            },
+            indent=2,
+        )
+
+    def tool_symbol_change_impact(self, target: str = ".", base_ref: str = "HEAD~1") -> str:
+        report, indexer, analysis = self._run_quality_for_target(target)
+        impact = compute_symbol_impact(
+            before_symbols=list(indexer._symbols_by_id.values()),
+            after_symbols=list(indexer._symbols_by_id.values()),
+            before_complexity=report.complexity_metrics,
+            after_complexity=report.complexity_metrics,
+            before_findings=report.findings,
+            after_findings=report.findings,
+            before_snapshot_identity=base_ref,
+            after_snapshot_identity=report.snapshot_identity,
+        )
+        return json.dumps(
+            {
+                "repo_name": analysis.repo_name,
+                "base_ref": base_ref,
+                **impact.model_dump(mode="json"),
+            },
+            indent=2,
+        )
+
+    # -------------------------------------------------------------------------
     # Official Python MCP SDK Server Setup
     # -------------------------------------------------------------------------
     def _setup_official_server(self) -> None:
@@ -1447,6 +1642,80 @@ class RepoDNAMCPServer:
             target: str = ".", max_tokens: int = 1500, format: str = "markdown"
         ) -> str:
             return self.tool_live_context(target=target, max_tokens=max_tokens, format=format)
+
+        @self._official_server.tool(
+            name="repodna_code_quality",
+            description="Read-only Deep Code Intelligence quality overview: findings summary, technical debt index, language capabilities, and honest limitations.",
+        )
+        def _mcp_code_quality(target: str = ".", format: str = "json") -> str:
+            return self.tool_code_quality(target=target, format=format)
+
+        @self._official_server.tool(
+            name="repodna_get_quality_findings",
+            description="Paginated, filterable quality findings with stable finding IDs, confidence, evidence references, and rule metadata.",
+        )
+        def _mcp_get_quality_findings(
+            target: str = ".",
+            category: str | None = None,
+            severity: str | None = None,
+            language: str | None = None,
+            offset: int = 0,
+            limit: int = 25,
+        ) -> str:
+            return self.tool_get_quality_findings(
+                target=target, category=category, severity=severity, language=language, offset=offset, limit=limit
+            )
+
+        @self._official_server.tool(
+            name="repodna_symbol_complexity",
+            description="Language-aware per-symbol cyclomatic and nesting-weighted complexity metrics with line-level contributors.",
+        )
+        def _mcp_symbol_complexity(
+            target: str = ".",
+            language: str | None = None,
+            file_path: str | None = None,
+            offset: int = 0,
+            limit: int = 25,
+        ) -> str:
+            return self.tool_symbol_complexity(
+                target=target, language=language, file_path=file_path, offset=offset, limit=limit
+            )
+
+        @self._official_server.tool(
+            name="repodna_find_duplicates",
+            description="Verified Type-1 and Type-2 structural clone groups using bounded Winnowing fingerprinting and exact token verification.",
+        )
+        def _mcp_find_duplicates(
+            target: str = ".", language: str | None = None, offset: int = 0, limit: int = 20
+        ) -> str:
+            return self.tool_find_duplicates(target=target, language=language, offset=offset, limit=limit)
+
+        @self._official_server.tool(
+            name="repodna_unused_candidates",
+            description="Conservative unused-code review candidates (never proven dead code) with framework, WinForms, and public API exclusions.",
+        )
+        def _mcp_unused_candidates(
+            target: str = ".", language: str | None = None, offset: int = 0, limit: int = 25
+        ) -> str:
+            return self.tool_unused_candidates(target=target, language=language, offset=offset, limit=limit)
+
+        @self._official_server.tool(
+            name="repodna_test_relationships",
+            description="Static test-to-source relationship mapping across 10 ecosystems (NOT runtime code coverage).",
+        )
+        def _mcp_test_relationships(
+            target: str = ".", relationship: str | None = None, offset: int = 0, limit: int = 25
+        ) -> str:
+            return self.tool_test_relationships(
+                target=target, relationship=relationship, offset=offset, limit=limit
+            )
+
+        @self._official_server.tool(
+            name="repodna_symbol_change_impact",
+            description="Symbol-level change impact analysis comparing current working tree against a base Git revision or snapshot.",
+        )
+        def _mcp_symbol_change_impact(target: str = ".", base_ref: str = "HEAD~1") -> str:
+            return self.tool_symbol_change_impact(target=target, base_ref=base_ref)
 
     def run(self, transport: str = "stdio") -> None:
         """Runs the server. Enforces official Python MCP SDK as standard."""
@@ -1962,6 +2231,103 @@ class RepoDNAMCPServer:
                     "required": ["target"],
                 },
             },
+            {
+                "name": "repodna_code_quality",
+                "description": "Read-only Deep Code Intelligence quality overview: findings summary, technical debt index, language capabilities, and honest limitations.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": "."},
+                        "format": {"type": "string", "enum": ["json", "text"], "default": "json"},
+                    },
+                    "required": ["target"],
+                },
+            },
+            {
+                "name": "repodna_get_quality_findings",
+                "description": "Paginated, filterable quality findings with stable finding IDs, confidence, evidence references, and rule metadata.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": "."},
+                        "category": {"type": "string"},
+                        "severity": {"type": "string"},
+                        "language": {"type": "string"},
+                        "offset": {"type": "integer", "default": 0},
+                        "limit": {"type": "integer", "default": 25},
+                    },
+                    "required": ["target"],
+                },
+            },
+            {
+                "name": "repodna_symbol_complexity",
+                "description": "Language-aware per-symbol cyclomatic and nesting-weighted complexity metrics with line-level contributors.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": "."},
+                        "language": {"type": "string"},
+                        "file_path": {"type": "string"},
+                        "offset": {"type": "integer", "default": 0},
+                        "limit": {"type": "integer", "default": 25},
+                    },
+                    "required": ["target"],
+                },
+            },
+            {
+                "name": "repodna_find_duplicates",
+                "description": "Verified Type-1 and Type-2 structural clone groups using bounded Winnowing fingerprinting and exact token verification.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": "."},
+                        "language": {"type": "string"},
+                        "offset": {"type": "integer", "default": 0},
+                        "limit": {"type": "integer", "default": 20},
+                    },
+                    "required": ["target"],
+                },
+            },
+            {
+                "name": "repodna_unused_candidates",
+                "description": "Conservative unused-code review candidates (never proven dead code) with framework, WinForms, and public API exclusions.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": "."},
+                        "language": {"type": "string"},
+                        "offset": {"type": "integer", "default": 0},
+                        "limit": {"type": "integer", "default": 25},
+                    },
+                    "required": ["target"],
+                },
+            },
+            {
+                "name": "repodna_test_relationships",
+                "description": "Static test-to-source relationship mapping across 10 ecosystems (NOT runtime code coverage).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": "."},
+                        "relationship": {"type": "string"},
+                        "offset": {"type": "integer", "default": 0},
+                        "limit": {"type": "integer", "default": 25},
+                    },
+                    "required": ["target"],
+                },
+            },
+            {
+                "name": "repodna_symbol_change_impact",
+                "description": "Symbol-level change impact analysis comparing current working tree against a base Git revision or snapshot.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "default": "."},
+                        "base_ref": {"type": "string", "default": "HEAD~1"},
+                    },
+                    "required": ["target"],
+                },
+            },
         ]
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -2165,6 +2531,54 @@ class RepoDNAMCPServer:
                     target=target,
                     max_tokens=int(arguments.get("max_tokens", 1500)),
                     format=arguments.get("format", "markdown"),
+                )
+            elif name == "repodna_code_quality":
+                content = self.tool_code_quality(
+                    target=target,
+                    format=arguments.get("format", "json"),
+                )
+            elif name == "repodna_get_quality_findings":
+                content = self.tool_get_quality_findings(
+                    target=target,
+                    category=arguments.get("category"),
+                    severity=arguments.get("severity"),
+                    language=arguments.get("language"),
+                    offset=int(arguments.get("offset", 0)),
+                    limit=int(arguments.get("limit", 25)),
+                )
+            elif name == "repodna_symbol_complexity":
+                content = self.tool_symbol_complexity(
+                    target=target,
+                    language=arguments.get("language"),
+                    file_path=arguments.get("file_path"),
+                    offset=int(arguments.get("offset", 0)),
+                    limit=int(arguments.get("limit", 25)),
+                )
+            elif name == "repodna_find_duplicates":
+                content = self.tool_find_duplicates(
+                    target=target,
+                    language=arguments.get("language"),
+                    offset=int(arguments.get("offset", 0)),
+                    limit=int(arguments.get("limit", 20)),
+                )
+            elif name == "repodna_unused_candidates":
+                content = self.tool_unused_candidates(
+                    target=target,
+                    language=arguments.get("language"),
+                    offset=int(arguments.get("offset", 0)),
+                    limit=int(arguments.get("limit", 25)),
+                )
+            elif name == "repodna_test_relationships":
+                content = self.tool_test_relationships(
+                    target=target,
+                    relationship=arguments.get("relationship"),
+                    offset=int(arguments.get("offset", 0)),
+                    limit=int(arguments.get("limit", 25)),
+                )
+            elif name == "repodna_symbol_change_impact":
+                content = self.tool_symbol_change_impact(
+                    target=target,
+                    base_ref=arguments.get("base_ref", "HEAD~1"),
                 )
 
             else:

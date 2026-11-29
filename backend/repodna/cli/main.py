@@ -1000,6 +1000,40 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Optional maximum number of streamed events before clean exit.",
     )
 
+    # --- Deep Code Intelligence Quality Commands (v0.10.0) ---
+    qual_p = sub.add_parser(
+        "quality",
+        help="Run Deep Code Intelligence quality analysis (complexity, duplicates, unused candidates, test mapping, security signals).",
+    )
+    qual_p.add_argument("target", nargs="?", default=".", help="Local repository directory.")
+    qual_p.add_argument("--format", choices=["table", "json", "sarif"], default="table")
+    qual_p.add_argument("--no-cache", action="store_true", default=False)
+    qual_p.add_argument("--fail-on-severity", choices=["critical", "warning", "info"], default=None)
+
+    cc_p = sub.add_parser("complexity", help="Report per-symbol cyclomatic and nesting-weighted complexity.")
+    cc_p.add_argument("target", nargs="?", default=".")
+    cc_p.add_argument("--limit", type=int, default=30)
+    cc_p.add_argument("--format", choices=["table", "json"], default="table")
+    cc_p.add_argument("--no-cache", action="store_true", default=False)
+
+    dup_p = sub.add_parser("duplicates", help="Detect verified Type-1 and Type-2 structural code clones.")
+    dup_p.add_argument("target", nargs="?", default=".")
+    dup_p.add_argument("--min-tokens", type=int, default=50)
+    dup_p.add_argument("--format", choices=["table", "json"], default="table")
+    dup_p.add_argument("--no-cache", action="store_true", default=False)
+
+    un_p = sub.add_parser("unused", help="List conservative unused-code review candidates.")
+    un_p.add_argument("target", nargs="?", default=".")
+    un_p.add_argument("--limit", type=int, default=50)
+    un_p.add_argument("--format", choices=["table", "json"], default="table")
+    un_p.add_argument("--no-cache", action="store_true", default=False)
+
+    tm_p = sub.add_parser("test-map", help="Display static test-to-source relationship mapping (NOT runtime coverage).")
+    tm_p.add_argument("target", nargs="?", default=".")
+    tm_p.add_argument("--limit", type=int, default=50)
+    tm_p.add_argument("--format", choices=["table", "json"], default="table")
+    tm_p.add_argument("--no-cache", action="store_true", default=False)
+
     return parser
 
 
@@ -1975,6 +2009,114 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
         return 0
+
+    if args.command in ("quality", "complexity", "duplicates", "unused", "test-map"):
+        from repodna.quality import (
+            FindingStatus,
+            QualityIntelligenceEngine,
+            export_quality_to_json,
+            export_quality_to_sarif,
+        )
+        from repodna.schemas.models import SeverityLevel
+
+        target_dir = Path(args.target).resolve()
+        scan_req = ScanRequest(
+            source_type=SourceType.LOCAL,
+            target=str(target_dir),
+            use_cache=not getattr(args, "no_cache", False),
+        )
+        analysis = run_repository_analysis(scan_req)
+        q_report = QualityIntelligenceEngine.analyze(
+            root_path=target_dir,
+            analysis=analysis,
+            use_cache=not getattr(args, "no_cache", False),
+        )
+
+        if args.command == "quality":
+            if args.format == "sarif":
+                print(json.dumps(export_quality_to_sarif(q_report), indent=2))
+            elif args.format == "json":
+                print(export_quality_to_json(q_report, deterministic=False))
+            else:
+                active = [f for f in q_report.findings if f.status == FindingStatus.ACTIVE]
+                print(
+                    f"RepoDNA Deep Code Intelligence — {q_report.repo_name} "
+                    f"(ruleset={q_report.ruleset_fingerprint}, cache_hit={q_report.cache_hit}, {q_report.duration_ms} ms)"
+                )
+                print(
+                    f"  Findings: {len(active)} active | Complexity symbols: {len(q_report.complexity_metrics)} | "
+                    f"Clone groups: {q_report.duplicates.total_clone_groups} | "
+                    f"Unused candidates: {len(q_report.unused_candidates)} | "
+                    f"Security signals: {len(q_report.security_signals)}"
+                )
+                for f in active[:25]:
+                    print(f"  [{f.severity.value.upper():8s}] {f.rule_id} {f.file_path}:{f.line_start} — {f.explanation}")
+
+            fail_sev = getattr(args, "fail_on_severity", None)
+            if fail_sev:
+                rank = {SeverityLevel.CRITICAL: 0, SeverityLevel.WARNING: 1, SeverityLevel.INFO: 2}
+                thresh = rank[SeverityLevel(fail_sev)]
+                if any(
+                    f.status == FindingStatus.ACTIVE and rank.get(f.severity, 3) <= thresh
+                    for f in q_report.findings
+                ):
+                    return 1
+            return 0
+
+        if args.command == "complexity":
+            c_items = q_report.complexity_metrics[: max(1, int(args.limit))]
+            if args.format == "json":
+                print(json.dumps([m.model_dump(mode="json") for m in c_items], indent=2))
+            else:
+                print(f"Complexity Hotspots ({len(c_items)}/{len(q_report.complexity_metrics)}):")
+                for m in c_items:
+                    cc_str = str(m.cyclomatic_complexity) if m.cyclomatic_complexity is not None else "UNKNOWN"
+                    print(
+                        f"  CC={cc_str:>4s}  NW={str(m.nesting_weighted_complexity):>4s}  "
+                        f"nest={str(m.max_nesting_depth):>2s}  {m.file_path}:{m.line_start}  {m.qualified_name or m.symbol_name}"
+                    )
+            return 0
+
+        if args.command == "duplicates":
+            if args.format == "json":
+                print(json.dumps(q_report.duplicates.model_dump(mode="json"), indent=2))
+            else:
+                print(
+                    f"Duplicate Groups: {q_report.duplicates.total_clone_groups} "
+                    f"(min_tokens={q_report.duplicates.min_tokens_threshold}, incomplete={q_report.duplicates.incomplete_coverage})"
+                )
+                for g in q_report.duplicates.groups[:30]:
+                    locs_str = ", ".join(f"{loc.file_path}:{loc.line_start}-{loc.line_end}" for loc in g.locations[:4])
+                    print(f"  [{g.clone_type.value}] {g.clone_group_id} ({g.token_count} toks x {g.occurrence_count}) -> {locs_str}")
+            return 0
+
+        if args.command == "unused":
+            u_items = q_report.unused_candidates[: max(1, int(args.limit))]
+            if args.format == "json":
+                print(json.dumps([u.model_dump(mode="json") for u in u_items], indent=2))
+            else:
+                print(f"Conservative Unused Code Candidates ({len(u_items)}/{len(q_report.unused_candidates)}):")
+                for u in u_items:
+                    print(f"  [{u.confidence.value.upper():6s}] {u.file_path}:{u.line_start} {u.qualified_name or u.symbol_name} ({u.category.value})")
+            return 0
+
+        if args.command == "test-map":
+            tm = q_report.test_mapping
+            t_items = tm.entries[: max(1, int(args.limit))]
+            if args.format == "json":
+                print(json.dumps(tm.model_dump(mode="json"), indent=2))
+            else:
+                print(
+                    f"Static Test Mapping (NOT runtime coverage): tests={tm.total_test_files}, "
+                    f"direct={tm.direct_mapped_count}, indirect={tm.indirect_mapped_count}, "
+                    f"naming={tm.naming_candidate_count}, none={tm.no_observed_relationship_count}"
+                )
+                for tm_entry in t_items:
+                    print(
+                        f"  [{tm_entry.relationship_kind.value:26s}] {tm_entry.production_file} -> "
+                        f"{', '.join(tm_entry.mapped_test_files[:3]) or '-'}"
+                    )
+            return 0
 
     return 1
 
