@@ -156,6 +156,8 @@ class UnusedCodeCandidate(BaseModel):
 
 
 class TestRelationshipKind(StrEnum):
+    __test__ = False
+
     DIRECT_STATIC_REFERENCE = "direct_static_reference"
     INDIRECT_STATIC_REFERENCE = "indirect_static_reference"
     NAMING_CANDIDATE = "naming_candidate"
@@ -164,6 +166,8 @@ class TestRelationshipKind(StrEnum):
 
 
 class TestMappingEntry(BaseModel):
+    __test__ = False
+
     model_config = ConfigDict(extra="forbid")
 
     production_file: str
@@ -179,6 +183,8 @@ class TestMappingEntry(BaseModel):
 
 
 class TestMappingSummary(BaseModel):
+    __test__ = False
+
     model_config = ConfigDict(extra="forbid")
 
     methodology: str = "static_test_relationship_mapping_v1"

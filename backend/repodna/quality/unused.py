@@ -93,7 +93,12 @@ def _compute_exclusions(sym: SymbolDefinition, all_file_paths: set[str]) -> list
     if sym.language == "C#" and lower_path.endswith(".cs") and not lower_path.endswith(".designer.cs"):
         designer_cand = lower_path[:-3] + ".designer.cs"
         if any(p.replace("\\", "/").lower() == designer_cand for p in all_file_paths):
-            if sym.visibility in ("private", "protected") and sym.kind == SymbolKind.METHOD and "_" in sym.name:
+            if (
+                sym.visibility in ("private", "protected")
+                and sym.kind == SymbolKind.METHOD
+                and not sym.name.startswith("_")
+                and "_" in sym.name
+            ):
                 reasons.append("paired_designer_codebehind_handler")
 
     # Framework / DI / Test annotations
