@@ -142,9 +142,9 @@ class ChangePreflightEngine:
             curr, depth = queue.popleft()
             if depth >= MAX_GRAPH_HOPS:
                 continue
-            node = self._files_by_id.get(curr)
-            if node:
-                for dep in sorted(node.imported_by):
+            curr_node = self._files_by_id.get(curr)
+            if curr_node:
+                for dep in sorted(curr_node.imported_by):
                     if dep not in visited:
                         visited.add(dep)
                         transitive_set.add(dep)
