@@ -149,6 +149,8 @@ class LiveSession:
 
         self._observed_change_generation = 0
         self._published_change_generation = 0
+        self._state_version = 0
+        self._persisted_state_version = 0
         self._analysis_in_progress = False
         self._pending_reconcile_reason: str | None = "initial_startup"
         self._last_reconcile_mono = 0.0
@@ -274,6 +276,10 @@ class LiveSession:
                     and self._pending_reconcile_reason is None
                     and not self._coordinator.has_pending()
                     and self._published_change_generation == self._observed_change_generation
+                    and (
+                        self._persistence is None
+                        or self._persisted_state_version >= self._state_version
+                    )
                     and self._state in (
                         LiveSessionState.WATCHING,
                         LiveSessionState.PAUSED,
@@ -293,6 +299,7 @@ class LiveSession:
         validate_state_transition(self._state, target)
         prev = self._state
         self._state = target
+        self._state_version += 1
         self._last_active_at = datetime.now(UTC)
         self._event_bus.publish(
             LiveEventType.SESSION_STATE_CHANGED,
@@ -310,6 +317,7 @@ class LiveSession:
             return
         prev = self._freshness
         self._freshness = target
+        self._state_version += 1
         self._event_bus.publish(
             LiveEventType.FRESHNESS_CHANGED,
             {
@@ -775,8 +783,8 @@ class LiveSession:
                     {"error_code": "WORKSPACE_INACCESSIBLE", "message": err_msg},
                     snapshot_identity=prev_snap_id,
                 )
-                self._initial_ready_event.set()
                 self._persist_state()
+                self._initial_ready_event.set()
                 return
 
             # Fast no-op path: manifest SHA-256 + config + git state identical to last verified snapshot!
@@ -823,8 +831,8 @@ class LiveSession:
                                 summary=f"Reconciliation ({reconcile_reason}) verified zero semantic drift.",
                             )
                         )
-                self._initial_ready_event.set()
                 self._persist_state()
+                self._initial_ready_event.set()
                 return
 
             # Step 2: Run v0.8.0 Performance Engine (`run_repository_analysis`) as the single analysis engine
@@ -1121,8 +1129,8 @@ class LiveSession:
                     reason="snapshot_published",
                 )
 
-            self._initial_ready_event.set()
             self._persist_state()
+            self._initial_ready_event.set()
 
         except (ScanCancelledError, InterruptedError):
             with self._lock:
@@ -1134,8 +1142,8 @@ class LiveSession:
                 {"reason": "cancelled", "start_generation": start_gen},
                 snapshot_identity=prev_snap_id,
             )
-            self._initial_ready_event.set()
             self._persist_state()
+            self._initial_ready_event.set()
         except (ScanTimeoutError, SecurityValidationError, Exception) as exc:
             logger.warning("Live analysis failed for session %s: %s", self.session_id, exc)
             with self._lock:
@@ -1151,8 +1159,8 @@ class LiveSession:
                 {"error_code": type(exc).__name__, "message": str(exc)},
                 snapshot_identity=prev_snap_id,
             )
-            self._initial_ready_event.set()
             self._persist_state()
+            self._initial_ready_event.set()
 
     def _clear_recovery_alerts_locked(self, snap_id: str | None) -> list[LiveAlert]:
         cleared: list[LiveAlert] = []
@@ -1173,7 +1181,13 @@ class LiveSession:
         if self._persistence is None:
             return
         try:
-            self._persistence.upsert_session_state(self.get_info(), self._alerts.list_alerts())
+            with self._lock:
+                ver = self._state_version
+                info = self.get_info()
+                alerts = self._alerts.list_alerts()
+            self._persistence.upsert_session_state(info, alerts)
+            with self._lock:
+                self._persisted_state_version = max(self._persisted_state_version, ver)
         except Exception:
             pass
 
