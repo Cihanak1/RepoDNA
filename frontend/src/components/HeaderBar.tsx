@@ -574,7 +574,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             data-testid="open-command-palette-btn"
             onClick={onOpenCommandPalette}
-            aria-label={`${t('header.commandPalette')} (Ctrl+K)`}
+            title={`${t('header.commandPalette')} (Ctrl+K)`}
             className="px-2.5 py-1.5 rounded-lg bg-panel hover:bg-raised border border-line text-xs font-medium text-ink flex items-center gap-1.5 cursor-pointer"
           >
             <Command className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
