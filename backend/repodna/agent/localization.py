@@ -81,12 +81,13 @@ class TaskLocalizationEngine:
         self._prod_by_test: dict[str, list[str]] = defaultdict(list)
         self._quality_by_file: dict[str, list[str]] = defaultdict(list)
         if quality_report is not None:
-            for rel in quality_report.test_mapping.relationships:
-                if rel.production_file and rel.test_file:
-                    if rel.test_file not in self._tests_by_prod[rel.production_file]:
-                        self._tests_by_prod[rel.production_file].append(rel.test_file)
-                    if rel.production_file not in self._prod_by_test[rel.test_file]:
-                        self._prod_by_test[rel.test_file].append(rel.production_file)
+            for entry in quality_report.test_mapping.entries:
+                if entry.production_file and entry.mapped_test_files:
+                    for tf in entry.mapped_test_files:
+                        if tf not in self._tests_by_prod[entry.production_file]:
+                            self._tests_by_prod[entry.production_file].append(tf)
+                        if entry.production_file not in self._prod_by_test[tf]:
+                            self._prod_by_test[tf].append(entry.production_file)
             for finding in quality_report.findings:
                 if finding.file_path:
                     self._quality_by_file[finding.file_path].append(finding.finding_id)
@@ -275,7 +276,7 @@ class TaskLocalizationEngine:
                     matched_syms[0][0] + sum(ms[0] * 0.2 for ms in matched_syms[1:4]),
                     3,
                 )
-                for _, sym, reasons in matched_syms[:3]:
+                for _, _sym, reasons in matched_syms[:3]:
                     structural_evidence.extend(reasons[:1])
 
             # Entrypoint, test, contract, quality, and live boosts (only if file has some base relevance or task intent specifically requests it)
@@ -378,7 +379,7 @@ class TaskLocalizationEngine:
             if total_score < 2.0:
                 continue
 
-            matched_syms = s1["matched_syms"] if s1 else []
+            matched_syms_list: list[Any] = s1["matched_syms"] if s1 else []
             structural_ev = list(s1["structural_evidence"]) if s1 else []
             if g_score > 0:
                 structural_ev.append(
@@ -395,13 +396,13 @@ class TaskLocalizationEngine:
 
             # Attach verified evidence references from SymbolIndexer / EvidenceLedger
             cand_ev_ids: list[str] = []
-            for sym in matched_syms[:4]:
-                if sym.evidence_id:
-                    ev_obj = self.indexer.evidence_ledger.get_by_id(sym.evidence_id)
+            for m_sym in matched_syms_list[:4]:
+                if m_sym.evidence_id:
+                    ev_obj = self.indexer.ledger.get_by_id(m_sym.evidence_id)
                     if ev_obj is not None:
                         cand_ev_ids.append(ev_obj.evidence_id)
                         if ev_obj.evidence_id not in evidence_by_id:
-                            safe_snip, _, _ = sanitize_untrusted_text(ev_obj.code_snippet)
+                            safe_snip, _, _ = sanitize_untrusted_text(ev_obj.code_snippet or "")
                             evidence_by_id[ev_obj.evidence_id] = AgentEvidenceReference(
                                 evidence_id=ev_obj.evidence_id,
                                 repo_id=self.repo_id,
@@ -412,7 +413,7 @@ class TaskLocalizationEngine:
                                 line_end=ev_obj.line_end,
                                 evidence_type=ev_obj.evidence_type.value,
                                 symbol_name=ev_obj.symbol_name,
-                                content_hash=ev_obj.content_hash,
+                                content_hash=ev_obj.content_hash or "",
                                 snippet=safe_snip,
                                 capability_level=ev_obj.support_level.value,
                                 status=(
@@ -440,7 +441,7 @@ class TaskLocalizationEngine:
                 live_change_boost=s1["live_boost"] if s1 else 0.0,
                 hub_damping_applied=s1["hub_damping"] if s1 else 0.0,
                 matched_task_terms=s1["matched_terms"] if s1 else [],
-                matched_symbols=[sym.name for sym in matched_syms],
+                matched_symbols=[m_sym.name for m_sym in matched_syms_list],
                 structural_evidence=structural_ev[:6],
                 confidence=conf,
                 explanation_summary="; ".join(structural_ev[:3]) or "Lexical/BM25 relevance match",
@@ -458,10 +459,10 @@ class TaskLocalizationEngine:
                 rank=1,  # Assigned after deterministic sort
                 score=total_score,
                 explanation=explanation,
-                matched_symbol_ids=[sym.id for sym in matched_syms],
-                matched_symbol_names=[sym.name for sym in matched_syms],
+                matched_symbol_ids=[m_sym.id for m_sym in matched_syms_list],
+                matched_symbol_names=[m_sym.name for m_sym in matched_syms_list],
                 matched_symbol_signatures=[
-                    (sym.signature or f"{sym.kind.value} {sym.name}") for sym in matched_syms
+                    (m_sym.signature or f"{m_sym.kind.value} {m_sym.name}") for m_sym in matched_syms_list
                 ],
                 related_tests=s1["related_tests"] if s1 else self._tests_by_prod.get(fid, [])[:8],
                 quality_finding_ids=s1["quality_findings"] if s1 else self._quality_by_file.get(fid, [])[:8],
