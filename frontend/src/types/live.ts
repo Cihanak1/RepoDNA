@@ -119,6 +119,8 @@ export interface LiveSessionInfo {
   freshness: FreshnessLevel;
   last_verified_snapshot_identity?: string | null;
   last_analysis_id?: string | null;
+  quality_freshness?: FreshnessLevel;
+  quality_findings_count?: number;
   latest_observed_change_generation: number;
   published_change_generation: number;
   pending_changes_count: number;

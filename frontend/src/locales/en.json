@@ -613,5 +613,53 @@
       "generation": "Generation",
       "batchesReconciles": "Batches / Reconciles"
     }
+  },
+  "quality": {
+    "tabLabel": "Quality",
+    "title": "Code Quality Workstation",
+    "subtitle": "Evidence-backed AST complexity, verified Type-1/Type-2 clones, conservative unused candidates, and static test mapping.",
+    "noAnalysis": "Run a repository analysis first to inspect Deep Code Intelligence metrics and quality findings.",
+    "refresh": "Refresh",
+    "sections": "Quality sections",
+    "unknown": "Unknown",
+    "inspectGraph": "Inspect in Graph",
+    "incompleteCoverage": "Incomplete coverage",
+    "conservativeHint": "Review candidates only",
+    "coverageLabel": "AST Coverage",
+    "syntaxErrorsBanner": "{{count}} file(s) had syntax errors and were partially extracted.",
+    "topHotspots": "Top Complexity Hotspots",
+    "noComplexityData": "No callable symbols found for complexity measurement.",
+    "limitationsTitle": "Methodology & Static Analysis Limitations",
+    "searchPlaceholder": "Filter by file, symbol, rule, or explanation...",
+    "filterCategory": "Category",
+    "filterSeverity": "Severity",
+    "filterLanguage": "Language",
+    "allCategories": "All categories",
+    "allSeverities": "All severities",
+    "noFindings": "No matching quality findings.",
+    "sortBy": "Sort by",
+    "contributors": "Complexity Contributors",
+    "noBranches": "No control-flow branches (base complexity = 1).",
+    "noDuplicates": "No verified Type-1 or Type-2 structural clones detected above threshold.",
+    "unusedDisclosure": "Conservative review candidates only — absence of static references does not prove dead code.",
+    "noUnused": "No conservative unused-code candidates flagged.",
+    "testMappingDisclosure": "Static test mapping identifies AST/naming relationships only — NOT runtime code coverage.",
+    "noTestMapping": "No production modules available for test mapping.",
+    "noImpactChanges": "No symbol-level changes detected against baseline snapshot.",
+    "tabs": {
+      "overview": "Overview",
+      "findings": "Findings",
+      "complexity": "Complexity",
+      "duplicates": "Duplicates",
+      "unused": "Unused Candidates",
+      "tests": "Test Relationships",
+      "impact": "Symbol Impact"
+    },
+    "metrics": {
+      "activeFindings": "Active Findings",
+      "cloneGroups": "Clone Groups",
+      "unusedCandidates": "Unused Candidates",
+      "debtIndex": "Technical Debt Index"
+    }
   }
 }

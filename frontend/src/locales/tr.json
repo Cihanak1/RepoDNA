@@ -613,5 +613,53 @@
       "generation": "Nesil",
       "batchesReconciles": "Toplu / Doğrulama"
     }
+  },
+  "quality": {
+    "tabLabel": "Kalite",
+    "title": "Kod Kalitesi Çalışma İstasyonu",
+    "subtitle": "Kanıta dayalı AST karmaşıklığı, doğrulanmış Tip-1/Tip-2 klonlar, ihtiyatlı kullanılmayan kod adayları ve statik test eşlemesi.",
+    "noAnalysis": "Derin Kod Zekası metriklerini ve kalite bulgularını incelemek için önce bir repository analizi çalıştırın.",
+    "refresh": "Yenile",
+    "sections": "Kalite bölümleri",
+    "unknown": "Bilinmiyor",
+    "inspectGraph": "Grafta İncele",
+    "incompleteCoverage": "Eksik kapsam",
+    "conservativeHint": "Yalnızca inceleme adayı",
+    "coverageLabel": "AST Kapsamı",
+    "syntaxErrorsBanner": "{{count}} dosyada sözdizimi hatası bulundu ve kısmi çıkarım uygulandı.",
+    "topHotspots": "En Yüksek Karmaşıklık Noktaları",
+    "noComplexityData": "Karmaşıklık ölçümü için çağrılabilir sembol bulunamadı.",
+    "limitationsTitle": "Metodoloji ve Statik Analiz Sınırları",
+    "searchPlaceholder": "Dosya, sembol, kural veya açıklama ile filtrele...",
+    "filterCategory": "Kategori",
+    "filterSeverity": "Önem",
+    "filterLanguage": "Dil",
+    "allCategories": "Tüm kategoriler",
+    "allSeverities": "Tüm önem seviyeleri",
+    "noFindings": "Eşleşen kalite bulgusu yok.",
+    "sortBy": "Sırala",
+    "contributors": "Karmaşıklık Bileşenleri",
+    "noBranches": "Kontrol akışı dallanması yok (taban karmaşıklık = 1).",
+    "noDuplicates": "Eşik üzerinde doğrulanmış Tip-1 veya Tip-2 yapısal klon tespit edilmedi.",
+    "unusedDisclosure": "Yalnızca ihtiyatlı inceleme adaylarıdır — statik referans olmaması kodun ölü olduğunu kanıtlamaz.",
+    "noUnused": "İhtiyatlı kullanılmayan kod adayı işaretlenmedi.",
+    "testMappingDisclosure": "Statik test eşlemesi yalnızca AST/adlandırma ilişkilerini gösterir — çalışma zamanı kod kapsamı DEĞİLDİR.",
+    "noTestMapping": "Test eşlemesi için üretim modülü bulunamadı.",
+    "noImpactChanges": "Temel anlık görüntüye göre sembol düzeyinde değişiklik tespit edilmedi.",
+    "tabs": {
+      "overview": "Genel Bakış",
+      "findings": "Bulgular",
+      "complexity": "Karmaşıklık",
+      "duplicates": "Klonlar",
+      "unused": "Kullanılmayan Adaylar",
+      "tests": "Test İlişkileri",
+      "impact": "Sembol Etkisi"
+    },
+    "metrics": {
+      "activeFindings": "Aktif Bulgular",
+      "cloneGroups": "Klon Grupları",
+      "unusedCandidates": "Kullanılmayan Adaylar",
+      "debtIndex": "Teknik Borç İndeksi"
+    }
   }
 }
