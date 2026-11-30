@@ -44,31 +44,68 @@ def _check_depth_and_forbidden_keys(obj: Any, depth: int = 0) -> None:
             _check_depth_and_forbidden_keys(item, depth + 1)
 
 
-def resolve_member_path(
-    entry_path: str,
-    manifest_dir: Path,
+def validate_path_within_authorized_roots(
+    candidate: Path,
+    authorized_roots: list[Path] | None,
     *,
-    authorized_roots: list[Path] | None = None,
+    require_authorized_roots: bool = False,
+    label: str = "Path",
 ) -> Path:
-    """Resolves a repository entry path relative to manifest_dir and enforces optional root boundaries."""
-    raw = Path(entry_path)
-    candidate = raw if raw.is_absolute() else (manifest_dir / raw)
+    """Enforces canonical root containment (resolving symlinks and NTFS junctions) with fail-closed semantics.
+
+    Semantics of ``authorized_roots``:
+    - ``None`` with ``require_authorized_roots=True``: fail-closed (raises ``UNAUTHORIZED_PATH``).
+    - ``[]`` (empty list): fail-closed (raises ``UNAUTHORIZED_PATH``) — restricted callers never degrade to unrestricted.
+    - Non-empty list: canonical path must equal or be strictly contained inside at least one authorized root.
+    """
+    if require_authorized_roots and authorized_roots is None:
+        raise WorkspaceValidationError(
+            "UNAUTHORIZED_PATH",
+            f"{label} requires explicit authorized workspace roots (fail-closed).",
+        )
+
     resolved = Path(normalize_canonical_path(candidate)) if candidate.exists() else candidate.resolve()
 
-    if authorized_roots:
+    if authorized_roots is not None:
+        if len(authorized_roots) == 0:
+            raise WorkspaceValidationError(
+                "UNAUTHORIZED_PATH",
+                f"{label} denied: no authorized workspace roots configured.",
+            )
         allowed = False
         res_norm = normalize_canonical_path(resolved)
         for root in authorized_roots:
             root_norm = normalize_canonical_path(root)
-            if res_norm == root_norm or res_norm.startswith(root_norm.rstrip("\\/") + ("\\" if "\\" in root_norm else "/")):
+            sep = "\\" if "\\" in root_norm else "/"
+            if res_norm == root_norm or res_norm.startswith(root_norm.rstrip("\\/") + sep):
                 allowed = True
                 break
         if not allowed:
             raise WorkspaceValidationError(
                 "UNAUTHORIZED_PATH",
-                f"Repository path '{entry_path}' escapes authorized workspace roots.",
+                f"{label} '{candidate}' escapes authorized workspace roots.",
             )
     return resolved
+
+
+def resolve_member_path(
+    entry_path: str,
+    manifest_dir: Path,
+    *,
+    authorized_roots: list[Path] | None = None,
+    require_authorized_roots: bool = False,
+) -> Path:
+    """Resolves a repository entry path relative to manifest_dir and enforces root boundaries."""
+    if "\x00" in entry_path:
+        raise WorkspaceValidationError("INVALID_PATH", "Null byte in repository path.")
+    raw = Path(entry_path)
+    candidate = raw if raw.is_absolute() else (manifest_dir / raw)
+    return validate_path_within_authorized_roots(
+        candidate,
+        authorized_roots,
+        require_authorized_roots=require_authorized_roots,
+        label=f"Repository path '{entry_path}'",
+    )
 
 
 def compute_manifest_fingerprint(manifest: WorkspaceManifest) -> str:
@@ -92,9 +129,24 @@ def load_and_validate_workspace_manifest(
     manifest_path: Path | str,
     *,
     authorized_roots: list[Path] | None = None,
+    require_authorized_roots: bool = False,
 ) -> WorkspaceManifest:
     """Safely loads and validates a `repodna-workspace.yml` or `.json` manifest."""
-    p = Path(manifest_path).resolve()
+    raw_str = str(manifest_path)
+    if "\x00" in raw_str:
+        raise WorkspaceValidationError("INVALID_PATH", "Null byte in workspace manifest path.")
+    raw_path = Path(raw_str)
+    if raw_path.is_symlink():
+        raise WorkspaceValidationError(
+            "UNAUTHORIZED_PATH",
+            f"Symbolic link workspace manifest is not permitted: '{raw_path}'.",
+        )
+    p = validate_path_within_authorized_roots(
+        raw_path,
+        authorized_roots,
+        require_authorized_roots=require_authorized_roots,
+        label="Workspace manifest",
+    )
     if not p.exists() or not p.is_file():
         raise WorkspaceValidationError("MANIFEST_NOT_FOUND", f"Workspace manifest not found: '{p}'.")
 
@@ -140,8 +192,13 @@ def load_and_validate_workspace_manifest(
         seen_aliases.add(repo.alias)
         if "\x00" in repo.path:
             raise WorkspaceValidationError("INVALID_PATH", f"Null byte in repository path for '{repo.alias}'.")
-        # Validate boundary containment if authorized_roots provided
-        resolve_member_path(repo.path, p.parent, authorized_roots=authorized_roots)
+        # Validate boundary containment (both manifest and every member must stay within authorized roots)
+        resolve_member_path(
+            repo.path,
+            p.parent,
+            authorized_roots=authorized_roots,
+            require_authorized_roots=require_authorized_roots,
+        )
 
     manifest.manifest_dir = str(p.parent)
     manifest.manifest_fingerprint = compute_manifest_fingerprint(manifest)

@@ -389,10 +389,15 @@ class FederatedWorkspaceOrchestrator:
         manifest_path: Path | str,
         *,
         authorized_roots: list[Path] | None = None,
+        require_authorized_roots: bool = False,
         use_incremental_cache: bool = True,
         cancel_event: threading.Event | None = None,
     ) -> WorkspaceAnalysisResult:
-        manifest = load_and_validate_workspace_manifest(manifest_path, authorized_roots=authorized_roots)
+        manifest = load_and_validate_workspace_manifest(
+            manifest_path,
+            authorized_roots=authorized_roots,
+            require_authorized_roots=require_authorized_roots,
+        )
         return self.analyze_workspace(
             manifest,
             authorized_roots=authorized_roots,

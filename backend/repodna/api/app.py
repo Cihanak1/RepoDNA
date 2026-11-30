@@ -2552,6 +2552,28 @@ def ecosystem_doctor_endpoint(
 # ---------------------------------------------------------------------------
 
 _WORKSPACE_RESULTS: dict[str, Any] = {}
+_WORKSPACE_MANIFEST_PATHS: dict[str, str] = {}
+_MAX_CACHED_WORKSPACES = 50
+
+
+def _get_rest_workspace_authorized_roots(manifest_path: str | Path | None = None) -> list[Path]:
+    """Determines authorized workspace roots for REST workspace routes (fail-closed).
+
+    If ``REPODNA_WORKSPACE_ALLOWED_ROOTS`` is set (os.pathsep-separated), only those roots are
+    authorized (empty/whitespace value yields ``[]`` -> fail-closed). Otherwise, defaults to
+    strict containment within the manifest's own parent directory so manifests cannot escape
+    to arbitrary filesystem locations via relative traversal or symlinks.
+    """
+    raw_env = os.environ.get("REPODNA_WORKSPACE_ALLOWED_ROOTS")
+    if raw_env is not None:
+        roots = [Path(p.strip()).resolve() for p in raw_env.split(os.pathsep) if p.strip()]
+        return roots
+    if manifest_path is not None:
+        raw_p = Path(str(manifest_path))
+        if raw_p.is_symlink():
+            return []
+        return [raw_p.resolve().parent]
+    return []
 
 
 class WorkspaceAnalyzeRequest(BaseModel):
@@ -2578,13 +2600,24 @@ def workspace_analyze_endpoint(req: WorkspaceAnalyzeRequest) -> dict[str, Any]:
     from repodna.workspace.models import WorkspaceValidationError
 
     try:
+        auth_roots = _get_rest_workspace_authorized_roots(req.manifest_path)
         res = get_workspace_orchestrator().analyze_manifest_file(
-            req.manifest_path, use_incremental_cache=req.use_incremental_cache
+            req.manifest_path,
+            authorized_roots=auth_roots,
+            require_authorized_roots=True,
+            use_incremental_cache=req.use_incremental_cache,
         )
-        _WORKSPACE_RESULTS[res.workspace_id] = res
+        with _LOCK:
+            _WORKSPACE_RESULTS[res.workspace_id] = res
+            _WORKSPACE_MANIFEST_PATHS[res.workspace_id] = str(Path(req.manifest_path).resolve())
+            while len(_WORKSPACE_RESULTS) > _MAX_CACHED_WORKSPACES:
+                oldest_key = next(iter(_WORKSPACE_RESULTS))
+                _WORKSPACE_RESULTS.pop(oldest_key, None)
+                _WORKSPACE_MANIFEST_PATHS.pop(oldest_key, None)
         return res.model_dump(mode="json")
     except WorkspaceValidationError as exc:
-        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+        status_code = 403 if exc.code == "UNAUTHORIZED_PATH" else 400
+        raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": exc.message}) from exc
 
 
 @app.post("/api/workspaces/impact")
@@ -2595,13 +2628,19 @@ def workspace_impact_endpoint(req: WorkspaceImpactRequest) -> dict[str, Any]:
     from repodna.workspace.models import WorkspaceValidationError
 
     try:
-        res = get_workspace_orchestrator().analyze_manifest_file(req.manifest_path)
+        auth_roots = _get_rest_workspace_authorized_roots(req.manifest_path)
+        res = get_workspace_orchestrator().analyze_manifest_file(
+            req.manifest_path,
+            authorized_roots=auth_roots,
+            require_authorized_roots=True,
+        )
         impact = compute_workspace_impact(
             res, changed_alias=req.changed_alias, changed_targets=req.changed_targets
         )
         return impact.model_dump(mode="json")
     except WorkspaceValidationError as exc:
-        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+        status_code = 403 if exc.code == "UNAUTHORIZED_PATH" else 400
+        raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": exc.message}) from exc
 
 
 @app.post("/api/workspaces/context")
@@ -2612,21 +2651,42 @@ def workspace_context_endpoint(req: WorkspaceContextRequest) -> dict[str, Any]:
     from repodna.workspace.models import WorkspaceValidationError
 
     try:
-        res = get_workspace_orchestrator().analyze_manifest_file(req.manifest_path)
+        auth_roots = _get_rest_workspace_authorized_roots(req.manifest_path)
+        res = get_workspace_orchestrator().analyze_manifest_file(
+            req.manifest_path,
+            authorized_roots=auth_roots,
+            require_authorized_roots=True,
+        )
         pack = compile_workspace_context(res, task=req.task, token_budget=req.token_budget)
         return pack.model_dump(mode="json")
     except WorkspaceValidationError as exc:
-        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+        status_code = 403 if exc.code == "UNAUTHORIZED_PATH" else 400
+        raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": exc.message}) from exc
 
 
 @app.get("/api/workspaces/{workspace_id}/freshness")
 def workspace_freshness_endpoint(workspace_id: str) -> dict[str, Any]:
     """Read-only freshness check for a previously analyzed workspace snapshot vector."""
     from repodna.workspace.identity import check_workspace_freshness
+    from repodna.workspace.manifest import validate_path_within_authorized_roots
+    from repodna.workspace.models import WorkspaceValidationError
 
-    res = _WORKSPACE_RESULTS.get(workspace_id)
+    with _LOCK:
+        res = _WORKSPACE_RESULTS.get(workspace_id)
+        cached_manifest_path = _WORKSPACE_MANIFEST_PATHS.get(workspace_id)
     if res is None:
         raise HTTPException(status_code=404, detail=f"Workspace '{workspace_id}' not found in active session.")
+    if cached_manifest_path is not None and os.environ.get("REPODNA_WORKSPACE_ALLOWED_ROOTS") is not None:
+        try:
+            auth_roots = _get_rest_workspace_authorized_roots(cached_manifest_path)
+            validate_path_within_authorized_roots(
+                Path(cached_manifest_path),
+                auth_roots,
+                require_authorized_roots=True,
+                label="Cached workspace manifest",
+            )
+        except WorkspaceValidationError as exc:
+            raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
     status = check_workspace_freshness(res.snapshot)
     return {
         "workspace_id": workspace_id,
