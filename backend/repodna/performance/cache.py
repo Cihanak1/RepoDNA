@@ -431,6 +431,7 @@ class PersistentPerformanceCache:
                 conn.execute("DROP TABLE IF EXISTS file_artifacts;")
                 conn.execute("DROP TABLE IF EXISTS repo_snapshots;")
                 conn.execute("DROP TABLE IF EXISTS brain_artifacts;")
+                conn.execute("DROP TABLE IF EXISTS quality_reports;")
                 conn.execute(
                     "INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('schema_version', ?);",
                     (str(CACHE_SCHEMA_VERSION),),
@@ -1170,7 +1171,8 @@ class PersistentPerformanceCache:
                     self._corrupted_recovered += 1
                     return None
                 return decoded
-        except Exception:
+        except Exception as exc:
+            self._handle_db_error(exc)
             return None
 
     def put_quality_report(
@@ -1222,7 +1224,8 @@ class PersistentPerformanceCache:
                 )
                 conn.execute("COMMIT;")
             return True
-        except Exception:
+        except Exception as exc:
+            self._handle_db_error(exc)
             return False
 
     # -------------------------------------------------------------------------
@@ -1301,12 +1304,14 @@ class PersistentPerformanceCache:
         try:
             with self._open_coordinated_connection() as conn:
                 try:
+                    self._ensure_quality_table(conn)
                     sizes = conn.execute(
                         """
                         SELECT
                             COALESCE((SELECT SUM(size_bytes) FROM file_artifacts), 0) +
                             COALESCE((SELECT SUM(size_bytes) FROM repo_snapshots), 0) +
-                            COALESCE((SELECT SUM(size_bytes) FROM brain_artifacts), 0);
+                            COALESCE((SELECT SUM(size_bytes) FROM brain_artifacts), 0) +
+                            COALESCE((SELECT SUM(size_bytes) FROM quality_reports), 0);
                         """
                     ).fetchone()
                     logical_bytes = int(sizes[0]) if sizes and sizes[0] else 0
@@ -1508,14 +1513,20 @@ class PersistentPerformanceCache:
             with self._open_coordinated_connection() as conn:
                 try:
                     conn.execute("BEGIN IMMEDIATE;")
+                    self._ensure_quality_table(conn)
                     if repo_identity:
                         cur = conn.execute(
                             "DELETE FROM repo_snapshots WHERE repo_identity = ?;",
                             (repo_identity,),
                         )
                         deleted += max(0, cur.rowcount)
+                        cur_q = conn.execute(
+                            "DELETE FROM quality_reports WHERE repo_identity = ?;",
+                            (repo_identity,),
+                        )
+                        deleted += max(0, cur_q.rowcount)
                     else:
-                        for tbl in ("repo_snapshots", "file_artifacts", "brain_artifacts"):
+                        for tbl in ("repo_snapshots", "file_artifacts", "brain_artifacts", "quality_reports"):
                             cur = conn.execute(f"DELETE FROM {tbl};")
                             deleted += max(0, cur.rowcount)
                     conn.execute("COMMIT;")
