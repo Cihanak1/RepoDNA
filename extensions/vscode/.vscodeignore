@@ -1,7 +1,12 @@
 src/
+scripts/
+dist/test/
+dist/hostTest/
 tsconfig.json
 vitest.config.ts
+package-lock.json
 node_modules/
 *.vsix
 *.map
+**/*.map
 .vscode-test/

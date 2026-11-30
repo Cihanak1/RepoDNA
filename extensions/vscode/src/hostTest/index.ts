@@ -14,8 +14,8 @@ import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 
 export async function run(): Promise<void> {
-  const ext = vscode.extensions.getExtension('repodna-dev.repodna-vscode');
-  assert.ok(ext, 'Expected repodna-dev.repodna-vscode extension to be discovered');
+  const ext = vscode.extensions.getExtension('Cihanak1.repodna-vscode');
+  assert.ok(ext, 'Expected Cihanak1.repodna-vscode extension to be discovered');
 
   await ext.activate();
   assert.strictEqual(ext.isActive, true, 'Extension must activate cleanly');
