@@ -1,0 +1,31 @@
+openapi: "3.0.3"
+info:
+  title: Demo Auth API
+  version: "1.0.0"
+paths:
+  /api/v1/login:
+    post:
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  scope:
+                    type: string
+                    enum: [user, admin]

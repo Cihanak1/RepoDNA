@@ -53,6 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
+      url: https://pypi.org/p/repodna-engine
     permissions:
       id-token: write
       contents: read

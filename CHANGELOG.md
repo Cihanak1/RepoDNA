@@ -4,6 +4,15 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-11-30
+
+### Added & Hardened for Public Launch
+- **Production Hardening & Adversarial Regression Suite (`backend/tests/test_v100_production_hardening.py`)**: Verified path traversal/mixed-separator containment across plugins and WebUI assets, malformed/deeply nested AST resilience, strict secret redaction in quality & SARIF 2.1.0 exports, concurrent SQLite WAL cache reads/writes, workspace snapshot freshness detection, and 47-tool MCP contract freeze.
+- **Python Distribution Identity Resolution (`pyproject.toml`, `.github/workflows/publish-release.yml`)**: Adopted unambiguous distribution name `repodna-engine` (HTTP 404 on PyPI; preserves `import repodna` and `repodna` CLI) to permanently eliminate confusion with the unrelated third-party `repodna` PyPI package.
+- **Real VS Code Extension Host Runtime Workflow (`extensions/vscode/src/hostTest/index.ts`, `scripts/run-host-test.mjs`)**: Verified live loopback backend handshake (`47` MCP tools) and real runtime command execution (`repodna.doctor`, `repodna.analyzeWorkspace`, `repodna.openArchitecture`) inside genuine Electron `Code.exe 1.145.2` with clean process teardown.
+- **Expanded Real OSS Multi-Repository Validation (`benchmarks/results/v100_real_multi_repo_validation.json`)**: Validated **1.0000 precision / 1.0000 recall** on two distinct real interconnected open-source stacks: Pallets (`markupsafe@3.0.2` + `jinja@3.1.5` + `flask@3.1.0`, 402 files) and Encode (`httpcore@1.0.7` + `httpx@0.28.1`, 205 files).
+- **Supply-Chain SBOM, Documentation & Launch Assets**: Added CycloneDX 1.5 JSON SBOM generator (`scripts/generate_sbom.py`), `SECURITY.md`, `CONTRIBUTING.md`, `docs/release/*` (Threat Model, Security Audit, Public API Freeze, 40-Point Go/No-Go Review), reproducible `demo/` workspace, overhauled `README.md`, and `launch/` drafts.
+
 ## [0.14.0] - 2026-11-30
 
 ### Added
