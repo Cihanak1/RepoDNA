@@ -240,4 +240,69 @@ export class BackendManager {
     this.activeUrl = null;
     this.activeHandshake = null;
   }
+
+  /**
+   * Analyzes an explicit repodna-workspace.yml manifest via the connected loopback backend.
+   * Never auto-enrolls VS Code multi-root folders without explicit user manifest configuration.
+   */
+  public async analyzeWorkspaceManifest(
+    manifestPath: string,
+    useIncrementalCache = true
+  ): Promise<Record<string, unknown>> {
+    if (!this.activeUrl) {
+      throw new Error('RepoDNA backend is not connected.');
+    }
+    const resp = await fetch(`${this.activeUrl}/api/workspaces/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        manifest_path: manifestPath,
+        use_incremental_cache: useIncrementalCache,
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Workspace analysis failed with HTTP ${resp.status}`);
+    }
+    return (await resp.json()) as Record<string, unknown>;
+  }
+
+  /**
+   * Computes bounded cross-repository change impact for a changed repository alias.
+   */
+  public async computeWorkspaceImpact(
+    manifestPath: string,
+    changedAlias: string
+  ): Promise<Record<string, unknown>> {
+    if (!this.activeUrl) {
+      throw new Error('RepoDNA backend is not connected.');
+    }
+    const resp = await fetch(`${this.activeUrl}/api/workspaces/impact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        manifest_path: manifestPath,
+        changed_alias: changedAlias,
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Workspace impact failed with HTTP ${resp.status}`);
+    }
+    return (await resp.json()) as Record<string, unknown>;
+  }
+}
+
+/**
+ * Verifies a candidate evidence file path is strictly contained within one of the
+ * explicitly authorized repository roots (prevents cross-root leakage in multi-root VS Code).
+ */
+export function isPathWithinAuthorizedRoots(
+  authorizedRoots: string[],
+  candidateFilePath: string
+): boolean {
+  const resolvedCandidate = path.resolve(candidateFilePath);
+  return authorizedRoots.some((root) => {
+    const resolvedRoot = path.resolve(root);
+    const rel = path.relative(resolvedRoot, resolvedCandidate);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  });
 }
