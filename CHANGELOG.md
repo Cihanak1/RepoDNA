@@ -4,6 +4,22 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-11-30
+
+### Added
+- **Multi-Repository Workspace Intelligence (`repodna.workspace`)**:
+  - Typed domain models (`models.py`), canonical path repository identity preventing basename collision (`identity.py`), and secure `repodna-workspace.yml` manifest validation rejecting executable keys and duplicate aliases (`manifest.py`).
+  - Multilingual static package metadata index & ecosystem-specific version constraint evaluation (`packages.py`), zero-execution static service catalog (`services.py`), and bounded SSRF-safe OpenAPI 3.0/3.1 contract parser blocking remote `$ref` and bounding circular `$ref` (`contracts.py`).
+  - Variance-aware structural compatibility engine (`compatibility.py`), evidence-backed cross-repository topology & verified/candidate cycle detection (`topology.py`), bounded cross-repository change impact (`impact.py`), declarative workspace architecture policies (`policies.py`), bounded federated incremental orchestrator (`federation.py`), and global token-budgeted workspace agent context compiler (`context.py`).
+- **CLI, REST API, 47 Read-Only MCP Tools, UI, VS Code & GitHub Action**:
+  - Added `repodna workspace create|add|remove|analyze|impact|context` CLI commands and `/api/workspaces/analyze|impact|context|{id}/freshness` REST endpoints.
+  - Added `5` new read-only workspace MCP tools (`repodna_workspace_overview`, `repodna_workspace_dependencies`, `repodna_workspace_contracts`, `repodna_workspace_impact`, `repodna_workspace_context`), preserving all `42` legacy tools (`47` total).
+  - Built `WorkspaceIntelligenceView.tsx` (TR/EN, verified/candidate edge filtering, contracts, impact, policies, freshness, agent context; `51` frontend tests passing).
+  - Integrated workspace client & multi-root evidence isolation in `extensions/vscode/` (`9` tests passing) and optional `workspace-manifest` mode in `integrations/github-action/`.
+- **Distribution Safety, Tests, Benchmarks & Documentation**:
+  - Hardened installation guidance against third-party `repodna` PyPI name collision.
+  - Added differential/adversarial/integration test suite (`test_multi_repository_intelligence.py`), real multi-repository benchmarks (`benchmarks/results/v013_multi_repo_benchmarks.json`), ADR-010, working `examples/repodna-workspace.yml`, and complete `docs/multi-repo/*.md` documentation suite.
+
 ## [0.12.0] - 2026-11-30
 
 ### Added

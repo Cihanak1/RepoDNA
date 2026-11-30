@@ -1,0 +1,26 @@
+# Example RepoDNA Multi-Repository Workspace Manifest (v0.13.0)
+# Zero-execution, local-first, explicitly authorized repository membership.
+schema_version: "1.0"
+workspace_id: ws_example_platform
+name: Example Multi-Repository Platform
+description: Demonstrates explicit local multi-repository architecture and contract verification.
+
+repositories:
+  - alias: core-repo
+    path: ..
+    role: platform
+    tags:
+      - python
+      - typescript
+
+policies:
+  - rule_id: NO_CIRCULAR_REPOS
+    kind: no_circular_repo_dependencies
+    severity: critical
+    title: Prevent circular repository dependencies across the workspace
+
+limits:
+  max_concurrent_repos: 4
+  max_workers_per_repo: 2
+  max_impact_hops: 4
+  max_impact_nodes: 200
