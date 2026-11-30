@@ -173,10 +173,11 @@ def test_sec04_and_sec12_unified_redaction_across_brain_history_context_and_mcp(
     all_ev = indexer.ledger.get_all()
     assert len(all_ev) > 0
     for ev in all_ev:
-        assert SYNTH_GHP not in ev.code_snippet
-        assert SYNTH_GPAT not in ev.code_snippet
-        assert SYNTH_SK_PROJ not in ev.code_snippet
-        assert "Sup3rS3cretP@ss" not in ev.code_snippet
+        snip = ev.code_snippet or ""
+        assert SYNTH_GHP not in snip
+        assert SYNTH_GPAT not in snip
+        assert SYNTH_SK_PROJ not in snip
+        assert "Sup3rS3cretP@ss" not in snip
 
     # Legacy context builder
     ctx = AgentContextBuilder.build_context(analysis, query="connect", max_tokens=2000, indexer=indexer)
