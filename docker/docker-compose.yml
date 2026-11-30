@@ -1,0 +1,43 @@
+# RepoDNA v0.12.0 — Hardened Local Docker Compose Deployment
+# Binds ONLY to host loopback (127.0.0.1) and mounts the target repository read-only.
+
+services:
+  repodna:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: repodna:0.12.0
+    container_name: repodna-workstation
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - REPODNA_CACHE_DIR=/cache
+    volumes:
+      # Target repository mounted strictly read-only
+      - type: bind
+        source: ${REPODNA_WORKSPACE_DIR:-..}
+        target: /workspace
+        read_only: true
+      # Dedicated writable volume for SQLite cache only
+      - type: volume
+        source: repodna-cache
+        target: /cache
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  repodna-cache:
+    driver: local

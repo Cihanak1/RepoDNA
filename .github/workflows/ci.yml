@@ -160,11 +160,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
-      - name: Run Performance, Live, Multilingual AST, Quality & Agent Intelligence Tests
+      - name: Run Performance, Live, Multilingual AST, Quality, Agent & Ecosystem Tests
         run: |
-          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_cache_concurrency_and_safety.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py backend/tests/test_live_unit.py backend/tests/test_live_integration_and_concurrency.py backend/tests/test_live_differential.py backend/tests/test_multilang_ast_and_capabilities.py backend/tests/test_quality_engines_and_security.py backend/tests/test_quality_differential_api_cli_mcp.py backend/tests/test_agent_unit_and_context.py backend/tests/test_agent_preflight_postflight_sessions.py backend/tests/test_agent_mcp_protocol_and_adversarial.py -v
+          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_cache_concurrency_and_safety.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py backend/tests/test_live_unit.py backend/tests/test_live_integration_and_concurrency.py backend/tests/test_live_differential.py backend/tests/test_multilang_ast_and_capabilities.py backend/tests/test_quality_engines_and_security.py backend/tests/test_quality_differential_api_cli_mcp.py backend/tests/test_agent_unit_and_context.py backend/tests/test_agent_preflight_postflight_sessions.py backend/tests/test_agent_mcp_protocol_and_adversarial.py backend/tests/test_ecosystem_plugins_action_and_contracts.py -v
 
-      - name: Verify Performance, Live, Quality & Agent CLI Commands
+      - name: Verify Performance, Live, Quality, Agent & Ecosystem CLI Commands
         run: |
           python -m repodna.cli.main performance report . --format json
           python -m repodna.cli.main cache stats --format json
@@ -172,3 +172,125 @@ jobs:
           python -m repodna.cli.main quality . --format sarif --no-cache --output repodna-ci-quality.sarif
           python -m repodna.cli.main agent capabilities
           python -m repodna.cli.main agent context . --task "Find cache eviction logic" --budget 1024 --format json
+          python -m repodna.cli.main doctor --format json
+          python -m repodna.cli.main plugin validate examples/plugins/layered-architecture.yml --format json
+
+  vscode-extension:
+    name: VS Code Extension (Compile, Vitest, VSIX Package)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extensions/vscode
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: extensions/vscode/package-lock.json
+
+      - name: Install extension dependencies
+        run: npm ci
+
+      - name: Compile TypeScript
+        run: npm run compile
+
+      - name: Run Extension Security & Unit Tests
+        run: npm test
+
+      - name: Package VSIX artifact
+        run: npm run package
+
+      - name: Verify VSIX integrity
+        run: |
+          test -s repodna-0.12.0.vsix
+          ls -lh repodna-0.12.0.vsix
+
+  ecosystem-integration:
+    name: Ecosystem Integration (Plugins, GitHub Action, Docker Non-Root Runtime)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install RepoDNA editable package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Validate all 4 declarative plugin example packs
+        run: |
+          for pack in examples/plugins/*.yml; do
+            echo "Validating $pack"
+            python -m repodna.cli.main plugin validate "$pack" --format json
+          done
+
+      - name: Run RepoDNA Composite GitHub Action live (Advisory)
+        id: repodna_ci
+        uses: ./integrations/github-action
+        with:
+          repository-path: "."
+          analysis-profile: "advisory"
+          quality-enabled: "true"
+          architecture-enabled: "true"
+          rules-config: "examples/plugins/python-maintainability.yml"
+          output-path: "repodna-ci-reports"
+          cache-enabled: "false"
+
+      - name: Verify GitHub Action outputs and SARIF 2.1.0 artifact
+        run: |
+          echo "Verdict: ${{ steps.repodna_ci.outputs.verdict }}"
+          echo "Completeness: ${{ steps.repodna_ci.outputs.completeness }}"
+          echo "Report: ${{ steps.repodna_ci.outputs.report-path }}"
+          echo "SARIF: ${{ steps.repodna_ci.outputs.sarif-path }}"
+          test -s "${{ steps.repodna_ci.outputs.report-path }}"
+          test -s "${{ steps.repodna_ci.outputs.sarif-path }}"
+
+      - name: Build multi-stage non-root Docker image
+        run: docker build -f docker/Dockerfile -t repodna:ci-test .
+
+      - name: Verify Docker non-root runtime, read-only workspace mount, and handshake API
+        run: |
+          docker run -d --name repodna-ci-container \
+            --read-only \
+            --tmpfs /tmp:size=64m,noexec,nosuid,nodev \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -p 127.0.0.1:18000:8000 \
+            -v "${{ github.workspace }}:/workspace:ro" \
+            -v repodna-ci-cache:/cache \
+            repodna:ci-test
+
+          UID_CHECK=$(docker exec repodna-ci-container id -u)
+          echo "Container UID: $UID_CHECK"
+          test "$UID_CHECK" = "10001"
+
+          for i in $(seq 1 25); do
+            if curl -fsS http://127.0.0.1:18000/api/health; then
+              echo ""
+              break
+            fi
+            sleep 1
+          done
+
+          curl -fsS "http://127.0.0.1:18000/api/ecosystem/handshake?client_protocol=1.0" | python -c "
+          import json, sys
+          d = json.load(sys.stdin)
+          assert d['compatible'] is True
+          assert d['read_only'] is True
+          assert d['zero_execution'] is True
+          assert d['mcp_tool_count'] == 42
+          print('Docker handshake verified:', d['service'], d['product_version'], 'protocol', d['protocol_version'])
+          "
+
+          docker stop repodna-ci-container
+          docker rm repodna-ci-container
+          docker volume rm repodna-ci-cache

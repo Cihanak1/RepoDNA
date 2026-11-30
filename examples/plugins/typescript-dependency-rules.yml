@@ -1,0 +1,32 @@
+plugin_id: repodna.typescript-dependency-rules
+plugin_version: "1.0.0"
+schema_version: "1.0"
+compatible_repodna_versions: ">=0.12.0,<1.0.0"
+description: Dependency hygiene and naming rules for TypeScript frontends and packages.
+author: RepoDNA Team
+license: MIT
+supported_languages:
+  - TypeScript
+rules:
+  - rule_id: TS-001
+    kind: prohibited_dependency_direction
+    title: Shared types must not depend on React components
+    severity: critical
+    languages:
+      - TypeScript
+    params:
+      from_prefix: src/types
+      to_prefix: src/components
+    remediation: Keep src/types pure and free of UI component imports.
+  - rule_id: TS-002
+    kind: naming_convention
+    title: TypeScript classes and interfaces should use PascalCase
+    severity: info
+    languages:
+      - TypeScript
+    params:
+      symbol_kinds:
+        - class
+        - interface
+      required_pattern: "^[A-Z][A-Za-z0-9]*$"
+    remediation: Rename class/interface to PascalCase.

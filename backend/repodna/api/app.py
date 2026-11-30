@@ -51,6 +51,8 @@ from repodna.core.analyzer import (
     run_repository_analysis,
 )
 from repodna.diff.snapshot import SnapshotManager
+from repodna.ecosystem.contracts import build_ecosystem_handshake
+from repodna.ecosystem.doctor import run_ecosystem_doctor
 from repodna.git_insights.analyzer import compute_snapshot_identity
 from repodna.guardian.engine import PRArchitectureGuardian
 from repodna.guardian.models import GuardianReport
@@ -2527,3 +2529,19 @@ app.include_router(
         get_quality_fn=_get_or_compute_quality_report,
     )
 )
+
+
+@app.get("/api/ecosystem/handshake")
+def ecosystem_handshake_endpoint(
+    client_protocol: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Versioned identity and capability handshake for VS Code extension, CI, and CLI clients."""
+    return build_ecosystem_handshake(client_protocol=client_protocol).model_dump(mode="json")
+
+
+@app.get("/api/ecosystem/doctor")
+def ecosystem_doctor_endpoint(
+    check_docker: bool = Query(default=False),
+) -> dict[str, Any]:
+    """Read-only, secret-free ecosystem diagnostics endpoint."""
+    return run_ecosystem_doctor(check_docker=check_docker).model_dump(mode="json")

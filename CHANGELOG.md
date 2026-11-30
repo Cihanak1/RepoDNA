@@ -4,6 +4,24 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-11-30
+
+### Added
+- **Shared Ecosystem Protocol & Doctor (`repodna.ecosystem`)**:
+  - Added versioned `ECOSYSTEM_PROTOCOL_VERSION = "1.0"`, standardized `CLIExitCode` (`0`–`4`), `GET /api/ecosystem/handshake`, `GET /api/ecosystem/doctor`, and `repodna doctor --format json [--check-docker]`.
+- **Zero-Execution Declarative Plugin SDK (`repodna.plugins`, `sdk/`, `examples/plugins/`)**:
+  - Implemented versioned YAML/JSON declarative plugin schema (`1.0`), ReDoS regex guard, explicit rejection of executable keys (`script`, `command`, `exec`, `eval`, `python`, `hook`, etc.), path-traversal containment, bounded evaluator (`8` rule kinds, `MAX_FINDINGS_PER_RULE=200`, `MAX_EVAL_TIME_MS=5000`), and deterministic SHA-256 `compute_plugins_fingerprint()`.
+  - Added `repodna plugin validate|inspect|list|test|schema` CLI commands, JSON Schema `sdk/declarative-plugin-schema-v1.json`, and 4 validated official example packs (`layered-architecture.yml`, `csharp-winforms-quality.yml`, `python-maintainability.yml`, `typescript-dependency-rules.yml`).
+- **VS Code Extension (`extensions/vscode/`)**:
+  - Built `repodna-dev.repodna-vscode` with `untrustedWorkspaces.supported = "limited"`, loopback-only backend URL validation, 6 native TreeViews, Status Bar, 12 commands, UTF-16 Unicode diagnostics (`unicodeRange.ts`), CSP-nonce-hardened Architecture Webview (`webview.ts`), Vitest security/unit test suite (`7` passed), and installable VSIX verified in a clean VS Code profile.
+- **Hardened Composite GitHub Action & Reusable Templates (`integrations/github-action/`, `examples/workflows/`)**:
+  - Implemented zero-shell-interpolation Composite Action (`action.yml` + `run_action.py`) with strict Git ref validation, randomized `GITHUB_OUTPUT` EOF delimiters, honest shallow-clone `INCONCLUSIVE` reporting, validated SARIF 2.1.0 output, and 4 fork-safe workflow templates.
+- **Hardened Docker Distribution & Release-Gated Publishing (`docker/`, `.github/workflows/publish-release.yml`)**:
+  - Added multi-stage Node 22 + Python 3.12 non-root (`10001:10001`) `docker/Dockerfile` and hardened `docker/docker-compose.yml` (`read_only: true`, `/workspace:ro`, `cap_drop: ALL`, `127.0.0.1:8000:8000`).
+  - Added release-gated PyPI OIDC Trusted Publishing (`id-token: write`, guarded by `vars.ENABLE_PYPI_PUBLISH == 'true'` due to existing third-party `repodna` package on PyPI) and GHCR workflow.
+- **Tests, CI Expansion, Benchmarks & Documentation**:
+  - Added `backend/tests/test_ecosystem_plugins_action_and_contracts.py` (`16` passed), expanded `.github/workflows/ci.yml` with `vscode-extension` and `ecosystem-integration` (live GitHub Action + real Docker non-root runtime verification), added real benchmarks (`benchmarks/results/v012_ecosystem_benchmarks.json`), ADR-009, and complete `docs/ecosystem/*.md` documentation suite.
+
 ## [0.11.0] - 2026-11-30
 
 ### Added
