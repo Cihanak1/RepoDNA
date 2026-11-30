@@ -34,26 +34,124 @@ SENSITIVE_FILENAMES = {
     ".env.local",
     ".env.production",
     ".env.development",
+    ".env.staging",
+    ".env.test",
     "id_rsa",
     "id_ed25519",
     "id_ecdsa",
+    "id_dsa",
     ".npmrc",
     ".pypirc",
+    ".netrc",
     "credentials.json",
+    "secrets.json",
+    "secrets.yml",
+    "secrets.yaml",
 }
+
+SENSITIVE_EXTENSIONS = {
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx",
+    ".jks",
+    ".keystore",
+}
+
+SENSITIVE_DIR_SEGMENTS = {
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".kube",
+    ".docker",
+}
+
+
+def is_sensitive_relative_path(rel_path: str) -> bool:
+    """Centralized sensitive-path policy for both working-tree and Git-history evidence."""
+    norm = rel_path.replace("\\", "/").strip().lstrip("/")
+    if not norm:
+        return False
+    parts = [p.lower() for p in norm.split("/") if p]
+    if any(seg in SENSITIVE_DIR_SEGMENTS for seg in parts[:-1]):
+        return True
+    filename = parts[-1]
+    if filename in SENSITIVE_FILENAMES or filename.startswith(".env"):
+        return True
+    if any(filename.endswith(ext) for ext in SENSITIVE_EXTENSIONS):
+        return True
+    if filename.startswith("service-account") and filename.endswith(".json"):
+        return True
+    return False
+
 
 # Fast pre-filter regex so clean files are scanned in a single pass without line splitting
 _FAST_SECRET_HINT_RE = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9_]{36}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10}"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9_]{36}|github_pat_[A-Za-z0-9_]{20}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10}"
 )
 
 # Secret patterns (never log or return the matched secret value; only report the pattern type and line)
 _SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("Private Key Header", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
+    ("Private Key Header", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----")),
     ("GitHub Personal Access Token", re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{36,255}\b")),
+    ("GitHub Fine-Grained PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,255}\b")),
     ("AWS Access Key ID", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("Slack Token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,48}\b")),
 ]
+
+# Bounded, linear-time unified secret redaction patterns (SEC-04 / SEC-12)
+_PEM_BLOCK_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----[\s\S]{0,16384}?-----END [A-Z0-9 ]{0,32}PRIVATE KEY-----"
+)
+_PEM_ORPHAN_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----(?:\n[A-Za-z0-9+/=]{16,128}){0,64}"
+)
+_UNIFIED_REDACTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("Private Key Block", _PEM_BLOCK_RE),
+    ("Private Key Block", _PEM_ORPHAN_RE),
+    ("GitHub Fine-Grained PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,255}\b")),
+    ("GitHub Personal Access Token", re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{36,255}\b")),
+    ("AWS Access Key ID", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("Slack Token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,48}\b")),
+    ("API Key", re.compile(r"\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,200}\b")),
+    ("Stripe Live Key", re.compile(r"\bsk_live_[A-Za-z0-9]{16,128}\b")),
+    ("Google API Key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("JWT Token", re.compile(r"\beyJ[A-Za-z0-9_-]{8,256}\.[A-Za-z0-9_-]{8,512}\.[A-Za-z0-9_-]{8,256}\b")),
+    ("Authorization Header", re.compile(r"(?i)\b(Authorization\s*:\s*(?:Bearer|Basic|Token)\s+)[^\s'\"`]{8,512}")),
+    ("URI Credentials", re.compile(r"\b((?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis|amqp|https?)://[^/\s:@]{1,64}:)[^/\s@]{3,128}(@)")),
+    (
+        "Credential Assignment",
+        re.compile(
+            r"(?i)(\b[A-Z0-9_]{0,24}(?:api[_-]?key|api[_-]?secret|secret[_-]?key|access[_-]?token|auth[_-]?token|private[_-]?key|client[_-]?secret|db[_-]?pass(?:word)?|password)\s*[:=]\s*)(?:(['\"])[A-Za-z0-9_./+:@=-]{12,256}\2|[A-Za-z0-9_./+:@=-]{16,256}(?=\s|$))"
+        ),
+    ),
+]
+
+
+def redact_secrets_unified(text: str, *, max_input_chars: int = 262_144) -> tuple[str, int]:
+    """Centralized, bounded, ReDoS-safe secret redactor for all outward evidence & context paths.
+
+    NOTE: Pattern-based secret redaction is defense-in-depth and cannot guarantee detection of
+    every arbitrary custom credential format.
+    """
+    if not text:
+        return "", 0
+    work = text[:max_input_chars]
+    suffix = text[max_input_chars:] if len(text) > max_input_chars else ""
+    count = 0
+    for label, pattern in _UNIFIED_REDACTION_PATTERNS:
+        if label == "Authorization Header":
+            work, n = pattern.subn(rf"\1[REDACTED:{label}]", work)
+        elif label == "URI Credentials":
+            work, n = pattern.subn(rf"\1[REDACTED:{label}]\2", work)
+        elif label == "Credential Assignment":
+            work, n = pattern.subn(rf"\1[REDACTED:{label}]", work)
+        else:
+            work, n = pattern.subn(f"[REDACTED:{label}]", work)
+        count += n
+    if suffix:
+        return work + suffix, count
+    return work, count
 
 # Blocked system directories to prevent accidental/malicious system scans
 _BLOCKED_SYSTEM_PREFIXES_POSIX = (

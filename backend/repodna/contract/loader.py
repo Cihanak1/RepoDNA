@@ -6,8 +6,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from repodna.contract.models import ArchitectureContract
 from repodna.security.validators import SecurityValidationError, is_safe_subpath
 
@@ -59,7 +57,11 @@ def load_contract_from_yaml(content: str) -> ArchitectureContract:
         )
 
     try:
-        data: Any = yaml.safe_load(content)
+        from repodna.security.safe_yaml import safe_load_bounded_yaml
+
+        data: Any = safe_load_bounded_yaml(content, max_bytes=MAX_CONTRACT_SIZE_BYTES, max_aliases=0)
+    except SecurityValidationError:
+        raise
     except Exception as exc:
         raise ValueError(f"Failed to parse contract YAML: {exc}") from exc
 
@@ -69,9 +71,30 @@ def load_contract_from_yaml(content: str) -> ArchitectureContract:
     return ArchitectureContract.model_validate(data)
 
 
-def load_contract_file(path: Path | str) -> ArchitectureContract:
-    """Loads an ArchitectureContract from a file with security checks."""
-    file_path = Path(path).resolve()
+def load_contract_file(path: Path | str, *, repo_root: Path | str | None = None) -> ArchitectureContract:
+    """Loads an ArchitectureContract from a file with symlink, containment, size, and binary checks."""
+    from repodna.security.validators import safe_read_evidence_file
+
+    raw_path = Path(path)
+    if raw_path.is_symlink():
+        raise SecurityValidationError(
+            "CONTRACT_SYMLINK_REJECTED",
+            f"Symbolic link contract file is not permitted: '{raw_path}'.",
+        )
+    if repo_root is not None:
+        root_res = Path(repo_root).resolve()
+        if not is_safe_subpath(root_res, raw_path):
+            raise SecurityValidationError(
+                "CONTRACT_PATH_ESCAPE",
+                f"Architecture contract '{raw_path}' escapes repository root '{root_res}'.",
+            )
+        rel = raw_path.resolve().relative_to(root_res).as_posix()
+        content, _, file_exists = safe_read_evidence_file(root_res, rel, max_file_bytes=MAX_CONTRACT_SIZE_BYTES)
+        if not file_exists:
+            raise FileNotFoundError(f"Architecture contract file not found: {raw_path}")
+        return load_contract_from_yaml(content)
+
+    file_path = raw_path.resolve()
     if not file_path.exists():
         raise FileNotFoundError(f"Architecture contract file not found: {file_path}")
     if not file_path.is_file():
@@ -84,12 +107,17 @@ def load_contract_file(path: Path | str) -> ArchitectureContract:
             f"Architecture contract '{file_path.name}' exceeds limit ({size} > {MAX_CONTRACT_SIZE_BYTES} bytes).",
         )
 
-    content = file_path.read_text(encoding="utf-8", errors="replace")
-    return load_contract_from_yaml(content)
+    raw_bytes = file_path.read_bytes()
+    if b"\x00" in raw_bytes[:8192]:
+        raise SecurityValidationError(
+            "BINARY_FILE_BLOCKED",
+            f"Architecture contract '{file_path.name}' appears to be a binary file.",
+        )
+    return load_contract_from_yaml(raw_bytes.decode("utf-8", errors="replace"))
 
 
 def find_contract_file(repo_path: Path | str) -> Path | None:
-    """Discovers standard architecture contract file in repository root or .repodna/ directory."""
+    """Discovers standard architecture contract file in repository root or .repodna/ directory safely."""
     root = Path(repo_path).resolve()
     candidates = [
         root / ".repodna" / "architecture.yml",
@@ -98,6 +126,10 @@ def find_contract_file(repo_path: Path | str) -> Path | None:
         root / "architecture.yaml",
     ]
     for c in candidates:
+        if c.is_symlink():
+            continue
+        if not is_safe_subpath(root, c):
+            continue
         if c.exists() and c.is_file():
             return c
     return None

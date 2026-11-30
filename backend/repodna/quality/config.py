@@ -108,7 +108,11 @@ def load_quality_config(root_path: Path | None = None) -> tuple[QualityConfig, s
                 )
             raw_text = cfg_file.read_text(encoding="utf-8", errors="replace")
             try:
-                parsed = yaml.safe_load(raw_text)
+                from repodna.security.safe_yaml import safe_load_bounded_yaml
+
+                parsed = safe_load_bounded_yaml(raw_text, max_bytes=_MAX_QUALITY_CONFIG_BYTES, max_aliases=0)
+            except SecurityValidationError:
+                raise
             except yaml.YAMLError as exc:
                 raise SecurityValidationError(
                     "INVALID_QUALITY_CONFIG_YAML",

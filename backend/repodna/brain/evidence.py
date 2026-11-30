@@ -48,9 +48,12 @@ def extract_evidence_snippet(
     actual_end = max(line_start, min(len(lines), line_end))
     bounded_end = min(actual_end, line_start + max_lines - 1)
     snippet_lines = lines[line_start - 1 : bounded_end]
-    snippet = "\n".join(snippet_lines)
-    content_hash = hashlib.sha256(snippet.encode("utf-8")).hexdigest()[:16]
-    return snippet, content_hash
+    raw_snippet = "\n".join(snippet_lines)
+    content_hash = hashlib.sha256(raw_snippet.encode("utf-8")).hexdigest()[:16]
+    from repodna.security.validators import redact_secrets_unified
+
+    redacted_snippet, _ = redact_secrets_unified(raw_snippet)
+    return redacted_snippet, content_hash
 
 
 class EvidenceLedger:

@@ -2,8 +2,9 @@
   "name": "repodna-vscode",
   "displayName": "RepoDNA",
   "description": "Local-first repository architecture and code intelligence.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "repodna-dev",
+  "icon": "media/icon.png",
   "license": "MIT",
   "repository": {
     "type": "git",

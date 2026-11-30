@@ -279,7 +279,7 @@ class ContextCompiler:
                         "fan_in": cand.fan_in,
                         "fan_out": cand.fan_out,
                         "in_cycle": cand.in_cycle,
-                        "symbols": cand.matched_symbol_signatures[:5],
+                        "symbols": [sanitize_untrusted_text(s)[0] for s in cand.matched_symbol_signatures[:5]],
                         "why": cand.explanation.explanation_summary,
                     },
                     target_model=target_model,

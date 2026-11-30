@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "product_version": "0.14.0",
-  "generated_at": "2026-11-30T15:38:32.218519+00:00",
+  "product_version": "1.0.1",
+  "generated_at": "2026-11-30T18:36:47.863216+00:00",
   "environment": {
     "python": "3.12.10",
     "platform": "Windows-11-10.0.26300-SP0"
@@ -31,8 +31,8 @@
         }
       ],
       "total_files_analyzed": 402,
-      "cold_ms": 3466.99,
-      "warm_ms": 923.74,
+      "cold_ms": 3840.3,
+      "warm_ms": 910.73,
       "warm_reused_repos": 3,
       "observed_edges": [
         [
@@ -81,8 +81,8 @@
         }
       ],
       "total_files_analyzed": 205,
-      "cold_ms": 2314.99,
-      "warm_ms": 585.62,
+      "cold_ms": 2577.09,
+      "warm_ms": 556.52,
       "warm_reused_repos": 2,
       "observed_edges": [
         [

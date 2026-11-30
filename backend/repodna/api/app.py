@@ -120,8 +120,24 @@ from repodna.security.validators import (
 
 logger = logging.getLogger("repodna.api")
 
-_LOOPBACK_ORIGIN_RE = re.compile(r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$", re.IGNORECASE)
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]", "testserver"})
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+_SESSION_COOKIE_NAME = "repodna_ui_session"
+_BROWSER_UI_SESSION_SECRET: str = __import__("secrets").token_urlsafe(32)
+_PUBLIC_PATHS = frozenset({"/", "/api/health", "/api/ecosystem/handshake", "/favicon.ico"})
+
+
+def _get_active_api_token() -> str | None:
+    """Returns the active per-launch session token if local API authentication is enabled."""
+    tok = os.environ.get("REPODNA_API_TOKEN", "").strip()
+    return tok if tok else None
+
+
+def _is_testserver_allowed() -> bool:
+    """Allows Starlette/FastAPI TestClient 'testserver' Host only under pytest or explicit test flag."""
+    return (
+        "PYTEST_CURRENT_TEST" in os.environ
+        or os.environ.get("REPODNA_ALLOW_TESTSERVER_HOST") == "1"
+    )
 
 
 def _extract_host_without_port(host_header: str) -> str:
@@ -130,6 +146,40 @@ def _extract_host_without_port(host_header: str) -> str:
         end = cleaned.find("]")
         return cleaned[: end + 1] if end != -1 else cleaned
     return cleaned.split(":", 1)[0]
+
+
+def _extract_origin_host_port(origin_header: str) -> str:
+    from urllib.parse import urlparse
+
+    parsed = urlparse(origin_header.strip())
+    if not parsed.scheme or not parsed.hostname:
+        return ""
+    host = parsed.hostname.lower()
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    if parsed.port is not None:
+        return f"{host}:{parsed.port}"
+    default_port = 443 if parsed.scheme.lower() == "https" else 80
+    return f"{host}:{default_port}"
+
+
+def _normalize_host_port(host_header: str, scheme: str = "http") -> str:
+    cleaned = host_header.strip().lower()
+    if not cleaned:
+        return ""
+    if cleaned.startswith("["):
+        end = cleaned.find("]")
+        if end == -1:
+            return ""
+        rest = cleaned[end + 1 :]
+        if rest.startswith(":"):
+            return cleaned
+        default_port = 443 if scheme == "https" else 80
+        return f"{cleaned}:{default_port}"
+    if ":" in cleaned:
+        return cleaned
+    default_port = 443 if scheme == "https" else 80
+    return f"{cleaned}:{default_port}"
 
 
 @asynccontextmanager
@@ -163,32 +213,92 @@ def security_validation_error_handler(
 @app.middleware("http")
 async def loopback_security_middleware(request: Request, call_next: Any) -> Response:
     """
-    Protect local-first API against DNS rebinding and cross-origin CSRF attacks.
-    Validates Host header against loopback names and Origin header (when sent by browsers)
-    against explicit loopback origins. CLI / local non-browser clients without Origin remain allowed.
+    Protect local-first API against DNS rebinding, cross-port localhost CSRF, and unauthenticated access.
+
+    1. Host validation (SEC-14): Rejects missing Host headers and non-loopback Host headers.
+       'testserver' is accepted only under pytest or explicit REPODNA_ALLOW_TESTSERVER_HOST=1.
+    2. Exact-origin validation (SEC-05): Cross-port localhost browser origins are blocked unless
+       exact same-origin with the server Host or explicitly listed in REPODNA_ALLOWED_ORIGINS.
+    3. Per-launch session authentication (SEC-05): When REPODNA_API_TOKEN is set (default for
+       `repodna start` and VS Code managed backends), all non-public `/api/*` routes require
+       either `Authorization: Bearer <token>`, `X-RepoDNA-Token: <token>`, or the same-origin
+       HttpOnly SameSite=Strict session cookie set on `/`.
     """
-    host_hdr = request.headers.get("host", "")
-    if host_hdr:
-        host_name = _extract_host_without_port(host_hdr)
-        if host_name not in _LOOPBACK_HOSTS:
-            return JSONResponse(
-                status_code=403,
-                content={
-                    "code": "FORBIDDEN_HOST",
-                    "message": "Untrusted Host header rejected by loopback security policy.",
-                },
-            )
+    import hmac
+
+    host_hdr = request.headers.get("host", "").strip()
+    if not host_hdr:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "code": "FORBIDDEN_HOST",
+                "message": "Missing Host header rejected by loopback security policy.",
+            },
+        )
+
+    host_name = _extract_host_without_port(host_hdr)
+    allowed_hosts = _LOOPBACK_HOSTS | ({"testserver"} if _is_testserver_allowed() else set())
+    if host_name not in allowed_hosts:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "code": "FORBIDDEN_HOST",
+                "message": "Untrusted Host header rejected by loopback security policy.",
+            },
+        )
 
     origin_hdr = request.headers.get("origin")
     if origin_hdr:
         extra_raw = os.environ.get("REPODNA_ALLOWED_ORIGINS", "")
-        extra_allowed = {o.strip() for o in extra_raw.split(",") if o.strip()}
-        if not _LOOPBACK_ORIGIN_RE.match(origin_hdr) and origin_hdr not in extra_allowed:
+        extra_allowed = {o.strip().rstrip("/") for o in extra_raw.split(",") if o.strip()}
+        if host_name == "testserver" and _is_testserver_allowed():
+            extra_allowed |= {"http://127.0.0.1:5173", "http://localhost:5173"}
+        req_host_port = _normalize_host_port(host_hdr, request.url.scheme)
+        origin_host_port = _extract_origin_host_port(origin_hdr)
+        is_same_origin = bool(origin_host_port and req_host_port and origin_host_port == req_host_port)
+        if not is_same_origin and origin_hdr.strip().rstrip("/") not in extra_allowed:
             return JSONResponse(
                 status_code=403,
                 content={
                     "code": "FORBIDDEN_ORIGIN",
-                    "message": "Cross-origin requests from untrusted origins are blocked.",
+                    "message": "Cross-origin requests from untrusted or cross-port origins are blocked.",
+                },
+            )
+
+    active_token = _get_active_api_token()
+    path = request.url.path
+    is_public = (
+        path in _PUBLIC_PATHS
+        or path.startswith("/assets/")
+        or request.method == "OPTIONS"
+    )
+    if active_token and not is_public and path.startswith("/api/"):
+        authed = False
+        provided: str | None = None
+        auth_hdr = request.headers.get("authorization", "")
+        if auth_hdr.lower().startswith("bearer "):
+            provided = auth_hdr[7:].strip()
+        if not provided:
+            provided = request.headers.get("x-repodna-token", "").strip() or None
+        if provided and hmac.compare_digest(provided, active_token):
+            authed = True
+        if not authed:
+            cookie_val = request.cookies.get(_SESSION_COOKIE_NAME)
+            sec_fetch_site = request.headers.get("sec-fetch-site", "").lower()
+            # Browser UI session cookie is distinct from REPODNA_API_TOKEN (never exposes Bearer/HMAC key)
+            # and is accepted only for same-origin browser requests (never cross-site).
+            if (
+                cookie_val
+                and hmac.compare_digest(cookie_val, _BROWSER_UI_SESSION_SECRET)
+                and sec_fetch_site in ("same-origin", "")
+            ):
+                authed = True
+        if not authed:
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "code": "UNAUTHORIZED",
+                    "message": "Missing or invalid local API session token.",
                 },
             )
 
@@ -197,10 +307,14 @@ async def loopback_security_middleware(request: Request, call_next: Any) -> Resp
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$",
+    allow_origins=[
+        o.strip().rstrip("/")
+        for o in os.environ.get("REPODNA_ALLOWED_ORIGINS", "").split(",")
+        if o.strip()
+    ],
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Last-Event-ID", "Accept", "Cache-Control"],
+    allow_headers=["Content-Type", "Last-Event-ID", "Accept", "Cache-Control", "Authorization", "X-RepoDNA-Token"],
 )
 
 # In-memory bounded job & result store
@@ -2173,9 +2287,10 @@ _QUALITY_REPORTS_BY_ID: dict[str, QualityReport] = {}
 
 def _get_or_compute_quality_report(analysis_id: str, *, use_cache: bool = True) -> tuple[QualityReport, SymbolIndexer, AnalysisResult]:
     indexer, res = _get_or_create_indexer_for_analysis(analysis_id)
+    cache_key = f"{analysis_id}:{indexer.revision}"
     if use_cache:
         with _LOCK:
-            cached = _QUALITY_REPORTS_BY_ID.get(analysis_id)
+            cached = _QUALITY_REPORTS_BY_ID.get(cache_key)
         if cached is not None:
             return cached, indexer, res
 
@@ -2189,7 +2304,7 @@ def _get_or_compute_quality_report(analysis_id: str, *, use_cache: bool = True) 
     with _LOCK:
         if len(_QUALITY_REPORTS_BY_ID) >= _MAX_STORED_RESULTS:
             _QUALITY_REPORTS_BY_ID.pop(next(iter(_QUALITY_REPORTS_BY_ID)), None)
-        _QUALITY_REPORTS_BY_ID[analysis_id] = report
+        _QUALITY_REPORTS_BY_ID[cache_key] = report
     return report, indexer, res
 
 
@@ -2534,9 +2649,29 @@ app.include_router(
 @app.get("/api/ecosystem/handshake")
 def ecosystem_handshake_endpoint(
     client_protocol: str | None = Query(default=None),
+    client_nonce: str | None = Query(default=None, max_length=128),
 ) -> dict[str, Any]:
-    """Versioned identity and capability handshake for VS Code extension, CI, and CLI clients."""
-    return build_ecosystem_handshake(client_protocol=client_protocol).model_dump(mode="json")
+    """Versioned identity and capability handshake for VS Code extension, CI, and CLI clients.
+
+    When ``REPODNA_API_TOKEN`` is active and ``client_nonce`` is supplied, computes an
+    HMAC-SHA256 ``instance_proof`` proving this loopback listener possesses the spawned token
+    without ever revealing the token itself.
+    """
+    import hashlib
+    import hmac
+
+    payload = build_ecosystem_handshake(client_protocol=client_protocol).model_dump(mode="json")
+    active_token = _get_active_api_token()
+    payload["auth_required"] = bool(active_token)
+    if active_token and client_nonce:
+        payload["instance_proof"] = hmac.new(
+            active_token.encode("utf-8"),
+            client_nonce.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+    else:
+        payload["instance_proof"] = None
+    return payload
 
 
 @app.get("/api/ecosystem/doctor")
@@ -2552,6 +2687,28 @@ def ecosystem_doctor_endpoint(
 # ---------------------------------------------------------------------------
 
 _WORKSPACE_RESULTS: dict[str, Any] = {}
+_WORKSPACE_MANIFEST_PATHS: dict[str, str] = {}
+_MAX_CACHED_WORKSPACES = 50
+
+
+def _get_rest_workspace_authorized_roots(manifest_path: str | Path | None = None) -> list[Path]:
+    """Determines authorized workspace roots for REST workspace routes (fail-closed).
+
+    If ``REPODNA_WORKSPACE_ALLOWED_ROOTS`` is set (os.pathsep-separated), only those roots are
+    authorized (empty/whitespace value yields ``[]`` -> fail-closed). Otherwise, defaults to
+    strict containment within the manifest's own parent directory so manifests cannot escape
+    to arbitrary filesystem locations via relative traversal or symlinks.
+    """
+    raw_env = os.environ.get("REPODNA_WORKSPACE_ALLOWED_ROOTS")
+    if raw_env is not None:
+        roots = [Path(p.strip()).resolve() for p in raw_env.split(os.pathsep) if p.strip()]
+        return roots
+    if manifest_path is not None:
+        raw_p = Path(str(manifest_path))
+        if raw_p.is_symlink():
+            return []
+        return [raw_p.resolve().parent]
+    return []
 
 
 class WorkspaceAnalyzeRequest(BaseModel):
@@ -2578,13 +2735,24 @@ def workspace_analyze_endpoint(req: WorkspaceAnalyzeRequest) -> dict[str, Any]:
     from repodna.workspace.models import WorkspaceValidationError
 
     try:
+        auth_roots = _get_rest_workspace_authorized_roots(req.manifest_path)
         res = get_workspace_orchestrator().analyze_manifest_file(
-            req.manifest_path, use_incremental_cache=req.use_incremental_cache
+            req.manifest_path,
+            authorized_roots=auth_roots,
+            require_authorized_roots=True,
+            use_incremental_cache=req.use_incremental_cache,
         )
-        _WORKSPACE_RESULTS[res.workspace_id] = res
+        with _LOCK:
+            _WORKSPACE_RESULTS[res.workspace_id] = res
+            _WORKSPACE_MANIFEST_PATHS[res.workspace_id] = str(Path(req.manifest_path).resolve())
+            while len(_WORKSPACE_RESULTS) > _MAX_CACHED_WORKSPACES:
+                oldest_key = next(iter(_WORKSPACE_RESULTS))
+                _WORKSPACE_RESULTS.pop(oldest_key, None)
+                _WORKSPACE_MANIFEST_PATHS.pop(oldest_key, None)
         return res.model_dump(mode="json")
     except WorkspaceValidationError as exc:
-        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+        status_code = 403 if exc.code == "UNAUTHORIZED_PATH" else 400
+        raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": exc.message}) from exc
 
 
 @app.post("/api/workspaces/impact")
@@ -2595,13 +2763,19 @@ def workspace_impact_endpoint(req: WorkspaceImpactRequest) -> dict[str, Any]:
     from repodna.workspace.models import WorkspaceValidationError
 
     try:
-        res = get_workspace_orchestrator().analyze_manifest_file(req.manifest_path)
+        auth_roots = _get_rest_workspace_authorized_roots(req.manifest_path)
+        res = get_workspace_orchestrator().analyze_manifest_file(
+            req.manifest_path,
+            authorized_roots=auth_roots,
+            require_authorized_roots=True,
+        )
         impact = compute_workspace_impact(
             res, changed_alias=req.changed_alias, changed_targets=req.changed_targets
         )
         return impact.model_dump(mode="json")
     except WorkspaceValidationError as exc:
-        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+        status_code = 403 if exc.code == "UNAUTHORIZED_PATH" else 400
+        raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": exc.message}) from exc
 
 
 @app.post("/api/workspaces/context")
@@ -2612,21 +2786,42 @@ def workspace_context_endpoint(req: WorkspaceContextRequest) -> dict[str, Any]:
     from repodna.workspace.models import WorkspaceValidationError
 
     try:
-        res = get_workspace_orchestrator().analyze_manifest_file(req.manifest_path)
+        auth_roots = _get_rest_workspace_authorized_roots(req.manifest_path)
+        res = get_workspace_orchestrator().analyze_manifest_file(
+            req.manifest_path,
+            authorized_roots=auth_roots,
+            require_authorized_roots=True,
+        )
         pack = compile_workspace_context(res, task=req.task, token_budget=req.token_budget)
         return pack.model_dump(mode="json")
     except WorkspaceValidationError as exc:
-        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+        status_code = 403 if exc.code == "UNAUTHORIZED_PATH" else 400
+        raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": exc.message}) from exc
 
 
 @app.get("/api/workspaces/{workspace_id}/freshness")
 def workspace_freshness_endpoint(workspace_id: str) -> dict[str, Any]:
     """Read-only freshness check for a previously analyzed workspace snapshot vector."""
     from repodna.workspace.identity import check_workspace_freshness
+    from repodna.workspace.manifest import validate_path_within_authorized_roots
+    from repodna.workspace.models import WorkspaceValidationError
 
-    res = _WORKSPACE_RESULTS.get(workspace_id)
+    with _LOCK:
+        res = _WORKSPACE_RESULTS.get(workspace_id)
+        cached_manifest_path = _WORKSPACE_MANIFEST_PATHS.get(workspace_id)
     if res is None:
         raise HTTPException(status_code=404, detail=f"Workspace '{workspace_id}' not found in active session.")
+    if cached_manifest_path is not None and os.environ.get("REPODNA_WORKSPACE_ALLOWED_ROOTS") is not None:
+        try:
+            auth_roots = _get_rest_workspace_authorized_roots(cached_manifest_path)
+            validate_path_within_authorized_roots(
+                Path(cached_manifest_path),
+                auth_roots,
+                require_authorized_roots=True,
+                label="Cached workspace manifest",
+            )
+        except WorkspaceValidationError as exc:
+            raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
     status = check_workspace_freshness(res.snapshot)
     return {
         "workspace_id": workspace_id,
@@ -2657,8 +2852,13 @@ def _resolve_webui_dir() -> Path | None:
 
 
 @app.get("/", include_in_schema=False)
-def serve_workstation_index() -> Any:
-    """Serves the bundled production React Workstation UI at `/`."""
+def serve_workstation_index(request: Request) -> Any:
+    """Serves the bundled production React Workstation UI at `/`.
+
+    Issues a distinct, per-process HttpOnly SameSite=Strict browser UI session cookie ONLY on
+    direct top-level browser document navigations (`Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`,
+    `Sec-Fetch-Site: none|same-origin`). Never vends `REPODNA_API_TOKEN` in cookies or responses.
+    """
     from fastapi.responses import FileResponse
 
     webui_dir = _resolve_webui_dir()
@@ -2668,7 +2868,21 @@ def serve_workstation_index() -> Any:
             "status": "ok",
             "message": "Production WebUI bundle not built. Run 'npm run build' in frontend/ or install an official release wheel.",
         }
-    return FileResponse(webui_dir / "index.html", media_type="text/html; charset=utf-8")
+    resp = FileResponse(webui_dir / "index.html", media_type="text/html; charset=utf-8")
+    active_token = _get_active_api_token()
+    if active_token:
+        fetch_dest = request.headers.get("sec-fetch-dest", "").lower()
+        fetch_mode = request.headers.get("sec-fetch-mode", "").lower()
+        fetch_site = request.headers.get("sec-fetch-site", "").lower()
+        if fetch_dest == "document" and fetch_mode == "navigate" and fetch_site in ("none", "same-origin"):
+            resp.set_cookie(
+                key=_SESSION_COOKIE_NAME,
+                value=_BROWSER_UI_SESSION_SECRET,
+                httponly=True,
+                samesite="strict",
+                path="/",
+            )
+    return resp
 
 
 @app.get("/assets/{asset_path:path}", include_in_schema=False)

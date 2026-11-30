@@ -132,10 +132,10 @@ class TaskLocalizationEngine:
             for a in anchors
             if a in self._repo_vocab
             or any(syn in self._repo_vocab for syn in SYNONYM_MAP.get(a, set()))
-            or any(v.startswith(a) or a in v for v in self._repo_vocab if len(v) >= 4)
+            or (len(a) >= 5 and any(v.startswith(a) for v in self._repo_vocab))
         ]
-        # Abstain if zero anchors match OR if many alien domain terms dominate with only 1 weak overlap
-        if not matched or (len(anchors) >= 4 and len(matched) / len(anchors) < 0.25):
+        # Abstain if zero anchors match OR if alien domain terms dominate with weak overlap
+        if not matched or (len(anchors) >= 3 and (len(matched) / len(anchors)) < 0.34):
             return (
                 f"Insufficient repository signal for task domain anchors ({', '.join(anchors[:5])}). "
                 "Abstaining honestly rather than returning unrelated hubs."

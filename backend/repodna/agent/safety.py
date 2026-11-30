@@ -12,7 +12,6 @@ import hashlib
 import re
 
 from repodna.agent.models import TrustBoundaryMetadata
-from repodna.security.validators import _SECRET_PATTERNS
 
 # Extended secret patterns for agent outputs (always redacted before serialization)
 _EXTRA_SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
@@ -48,17 +47,10 @@ _INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 
 def redact_secrets(text: str) -> tuple[str, int]:
-    """Redacts secret-like patterns from text. Returns (redacted_text, redaction_count)."""
-    if not text:
-        return "", 0
-    redacted = text
-    count = 0
-    for label, pattern in [*_SECRET_PATTERNS, *_EXTRA_SECRET_PATTERNS]:
-        new_text, n = pattern.subn(f"[REDACTED:{label}]", redacted)
-        if n > 0:
-            count += n
-            redacted = new_text
-    return redacted, count
+    """Redacts secret-like patterns from text via the unified redactor. Returns (redacted_text, redaction_count)."""
+    from repodna.security.validators import redact_secrets_unified
+
+    return redact_secrets_unified(text)
 
 
 def detect_prompt_injection_signals(text: str) -> list[str]:

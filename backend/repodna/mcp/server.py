@@ -116,6 +116,12 @@ RELEVANT_EXTENSIONS = {
     ".rs",
     ".cs",
     ".java",
+    ".c",
+    ".cpp",
+    ".cc",
+    ".cxx",
+    ".h",
+    ".hpp",
     ".json",
     ".toml",
     ".yaml",
@@ -287,10 +293,14 @@ class RepoDNAMCPServer:
                 head_content.split("/")[-1] if "/" in head_content else (head_content[:8] or "HEAD")
             )
 
-        # 2. Collect relevant source files
+        # 2. Collect relevant source and config files (including .repodna/* and .gitignore; skip symlinks)
         file_entries: list[tuple[str, int, int]] = []
         for root, dirs, files in os.walk(repo_path):
-            dirs[:] = [d for d in dirs if d not in IGNORED_SCAN_DIRS and not d.startswith(".")]
+            dirs[:] = [
+                d
+                for d in dirs
+                if d not in IGNORED_SCAN_DIRS and (not d.startswith(".") or d == ".repodna")
+            ]
             rel_root = os.path.relpath(root, repo_path)
             for f in files:
                 ext = os.path.splitext(f)[1].lower()
@@ -299,12 +309,17 @@ class RepoDNAMCPServer:
                     "package.json",
                     "Cargo.toml",
                     "go.mod",
+                    ".gitignore",
                 ):
                     rel_path = f if rel_root == "." else os.path.join(rel_root, f)
                     norm_rel = rel_path.replace("\\", "/")
                     full_path = os.path.join(root, f)
+                    if os.path.islink(full_path):
+                        continue
                     try:
                         st = os.stat(full_path)
+                        if st.st_size > 5 * 1024 * 1024:
+                            continue
                         file_entries.append((norm_rel, st.st_size, st.st_mtime_ns))
                     except OSError:
                         continue
@@ -317,27 +332,18 @@ class RepoDNAMCPServer:
             if stale not in current_rel_paths:
                 del cached_files[stale]
 
-        # 3. Incremental hash
+        # 3. Content-verified hash (never trust stat mtime/size alone for same-size/same-mtime edits)
         hasher = hashlib.blake2b(digest_size=16)
         hasher.update(git_metadata.encode("utf-8"))
 
-        always_hash = len(file_entries) <= 300 or force
-
         for norm_rel, size, mtime_ns in file_entries:
-            if (
-                not always_hash
-                and norm_rel in cached_files
-                and cached_files[norm_rel][:2] == (size, mtime_ns)
-            ):
-                file_hash = cached_files[norm_rel][2]
-            else:
-                target_file = repo_path / norm_rel
-                try:
-                    content_bytes = target_file.read_bytes()
-                    file_hash = hashlib.blake2b(content_bytes, digest_size=16).hexdigest()
-                    cached_files[norm_rel] = (size, mtime_ns, file_hash)
-                except OSError:
-                    file_hash = f"err_{size}_{mtime_ns}"
+            target_file = repo_path / norm_rel
+            try:
+                content_bytes = target_file.read_bytes()
+                file_hash = hashlib.blake2b(content_bytes, digest_size=16).hexdigest()
+                cached_files[norm_rel] = (size, mtime_ns, file_hash)
+            except OSError:
+                file_hash = f"err_{size}_{mtime_ns}"
 
             hasher.update(f"{norm_rel}:{file_hash}\n".encode())
 
@@ -586,9 +592,20 @@ class RepoDNAMCPServer:
                     "message": "No .repodna/architecture.yml found in repository.",
                 }
             )
-        content = c_file.read_text(encoding="utf-8", errors="replace")
+        from repodna.contract.loader import MAX_CONTRACT_SIZE_BYTES
+        from repodna.security.validators import safe_read_evidence_file
+
+        rel_contract = c_file.resolve().relative_to(resolved.resolve()).as_posix()
+        content, _, file_exists = safe_read_evidence_file(resolved, rel_contract, max_file_bytes=MAX_CONTRACT_SIZE_BYTES)
+        if not file_exists:
+            return json.dumps(
+                {
+                    "has_contract": False,
+                    "message": "No .repodna/architecture.yml found in repository.",
+                }
+            )
         if format.lower() == "json":
-            contract = load_contract_file(c_file)
+            contract = load_contract_file(c_file, repo_root=resolved)
             return contract.model_dump_json(indent=2)
         return content
 
@@ -1894,6 +1911,8 @@ class RepoDNAMCPServer:
                 dispatch_workspace_tool(
                     "repodna_workspace_overview",
                     {"manifest_path": manifest_path, "use_incremental_cache": use_incremental_cache},
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
                 ),
                 indent=2,
             )
@@ -1907,6 +1926,8 @@ class RepoDNAMCPServer:
                 dispatch_workspace_tool(
                     "repodna_workspace_dependencies",
                     {"manifest_path": manifest_path, "verified_only": verified_only},
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
                 ),
                 indent=2,
             )
@@ -1917,7 +1938,12 @@ class RepoDNAMCPServer:
         )
         def _mcp_workspace_contracts(manifest_path: str) -> str:
             return json.dumps(
-                dispatch_workspace_tool("repodna_workspace_contracts", {"manifest_path": manifest_path}),
+                dispatch_workspace_tool(
+                    "repodna_workspace_contracts",
+                    {"manifest_path": manifest_path},
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
+                ),
                 indent=2,
             )
 
@@ -1938,6 +1964,8 @@ class RepoDNAMCPServer:
                         "changed_alias": changed_alias,
                         "changed_targets": changed_targets or [],
                     },
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
                 ),
                 indent=2,
             )
@@ -1951,6 +1979,8 @@ class RepoDNAMCPServer:
                 dispatch_workspace_tool(
                     "repodna_workspace_context",
                     {"manifest_path": manifest_path, "task": task, "token_budget": token_budget},
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
                 ),
                 indent=2,
             )
@@ -1969,13 +1999,14 @@ class RepoDNAMCPServer:
     # -------------------------------------------------------------------------
     def _get_agent_service(self, target: str, force: bool = False) -> AgentIntelligenceService:
         resolved, source_type = self._resolve_target(target)
-        analysis = self.get_analysis(target, force=force)
-        indexer = self._get_or_create_indexer(target, analysis)
+        canonical_target = str(resolved)
+        analysis = self.get_analysis(canonical_target, force=force)
+        indexer = self._get_or_create_indexer(canonical_target, analysis)
         repo_root = resolved if isinstance(resolved, Path) and source_type == SourceType.LOCAL else None
         q_report: QualityReport | None = None
         if repo_root is not None:
             try:
-                q_report, _, _ = self._run_quality_for_target(target)
+                q_report, _, _ = self._run_quality_for_target(canonical_target)
             except Exception:
                 q_report = None
         return AgentIntelligenceService(
@@ -3072,7 +3103,15 @@ class RepoDNAMCPServer:
                 content = self.tool_agent_capabilities()
 
             elif name in WORKSPACE_MCP_TOOL_NAMES:
-                content = json.dumps(dispatch_workspace_tool(name, arguments), indent=2)
+                content = json.dumps(
+                    dispatch_workspace_tool(
+                        name,
+                        arguments,
+                        authorized_roots=self.allowed_roots,
+                        require_authorized_roots=True,
+                    ),
+                    indent=2,
+                )
 
             else:
                 return {
@@ -3093,10 +3132,12 @@ class RepoDNAMCPServer:
                 ],
             }
         except Exception as exc:
-            _log(f"Error in tool '{name}': {exc}")
+            code = getattr(exc, "code", None)
+            prefix = f"[{code}] " if isinstance(code, str) and code else ""
+            _log(f"Error in tool '{name}': {prefix}{exc}")
             return {
                 "isError": True,
-                "content": [{"type": "text", "text": f"Error executing {name}: {exc}"}],
+                "content": [{"type": "text", "text": f"Error executing {name}: {prefix}{exc}"}],
             }
 
     def handle_request(self, request: dict[str, Any]) -> dict[str, Any] | None:

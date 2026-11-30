@@ -145,12 +145,37 @@ class LiveStatePersistence:
             finally:
                 conn.close()
 
-    def _quarantine_corrupt_db(self) -> bool:
-        """Safely quarantine a genuinely corrupted live state SQLite file under an exclusive lock."""
+    def _quarantine_and_rebuild_corrupt_db(self) -> bool:
+        """Safely revalidates, quarantines, and rebuilds a corrupted live state SQLite DB under exclusive lock.
+
+        SEC-09 invariants:
+        - Non-blocking exclusive lock acquisition (never waits 2s and double-quarantines a rebuilt DB).
+        - Post-lock `PRAGMA quick_check(1)` revalidation: if another process already rebuilt a healthy DB,
+          returns True immediately without quarantining.
+        - Schema creation executes BEFORE releasing the exclusive lock.
+        """
         try:
-            with _cross_process_rw_lock(self.lock_path, exclusive=True, timeout_s=2.0) as acquired:
+            with _cross_process_rw_lock(self.lock_path, exclusive=True, timeout_s=0.0) as acquired:
                 if not acquired:
                     return False
+                # Re-check whether the DB is genuinely corrupt now that we hold exclusive ownership
+                if self.db_path.exists():
+                    try:
+                        probe = self._connect()
+                        try:
+                            probe.execute("PRAGMA wal_checkpoint(TRUNCATE);").fetchall()
+                            chk = probe.execute("PRAGMA quick_check(1);").fetchone()
+                            if chk and str(chk[0]).lower() == "ok":
+                                self._create_schema(probe)
+                                _restrict_permissions(self.db_path, is_dir=False)
+                                return True
+                        finally:
+                            probe.close()
+                    except sqlite3.Error as probe_exc:
+                        if classify_sqlite_error(probe_exc) != "corrupt":
+                            # Transient/busy error — NEVER quarantine a healthy DB
+                            return False
+
                 ts = int(time.time())
                 for suffix in ("", "-wal", "-shm"):
                     p = Path(f"{self.db_path}{suffix}")
@@ -160,9 +185,22 @@ class LiveStatePersistence:
                             p.replace(quarantined)
                         except OSError:
                             p.unlink(missing_ok=True)
+
+                # Rebuild fresh schema while STILL holding exclusive lock
+                rebuilt = self._connect()
+                try:
+                    self._create_schema(rebuilt)
+                    _restrict_permissions(self.db_path, is_dir=False)
+                finally:
+                    rebuilt.close()
             return True
-        except OSError:
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("Live state exclusive recovery failed: %s", exc)
             return False
+
+    def _quarantine_corrupt_db(self) -> bool:
+        """Backward-compatible alias delegating to exclusive revalidate-quarantine-rebuild."""
+        return self._quarantine_and_rebuild_corrupt_db()
 
     def _create_schema(self, conn: sqlite3.Connection) -> None:
         conn.execute("BEGIN IMMEDIATE;")
@@ -228,14 +266,8 @@ class LiveStatePersistence:
                 kind = classify_sqlite_error(exc)
                 logger.warning("Live state SQLite initialization issue (%s): %s", kind, exc)
                 if kind == "corrupt":
-                    if self._quarantine_corrupt_db():
-                        try:
-                            with self._coordinated_conn() as conn:
-                                self._create_schema(conn)
-                                _restrict_permissions(self.db_path, is_dir=False)
-                            return
-                        except Exception as rebuild_exc:
-                            logger.warning("Live state SQLite rebuild failed: %s", rebuild_exc)
+                    if self._quarantine_and_rebuild_corrupt_db():
+                        return
                     self._disabled = True
                 elif kind == "transient":
                     # Transient contention — do NOT permanently disable persistence or delete DB

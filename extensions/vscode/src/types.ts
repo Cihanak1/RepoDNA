@@ -15,6 +15,8 @@ export interface EcosystemHandshake {
   local_first: boolean;
   zero_execution: boolean;
   mcp_tool_count: number;
+  auth_required?: boolean;
+  instance_proof?: string | null;
   capabilities: Record<string, unknown>;
 }
 

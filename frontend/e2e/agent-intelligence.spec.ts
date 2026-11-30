@@ -67,7 +67,9 @@ test.describe('v0.11.0 AI Agent Intelligence Workstation Real-Browser E2E', () =
 
       // 1. Analyze controlled fixture repo via real backend
       const targetInput = page.locator('#repo-target-input');
+      await expect(targetInput).toBeVisible({ timeout: 10000 });
       await targetInput.fill(fixtureRepo);
+      await expect(targetInput).toHaveValue(fixtureRepo);
       await page.getByTestId('analyze-submit-btn').click();
       await expect(page.getByText('auth.py').first()).toBeVisible({ timeout: 30000 });
       await expect(page.getByTestId('tab-agent-btn')).toBeVisible({ timeout: 10000 });
@@ -121,7 +123,10 @@ test.describe('v0.11.0 AI Agent Intelligence Workstation Real-Browser E2E', () =
       fs.writeFileSync(authPath, origAuth + '\ndef helper_postflight() -> int:\n    return 1\n', 'utf-8');
 
       await page.goto('/');
-      await page.locator('#repo-target-input').fill(fixtureRepo);
+      const reloadTargetInput = page.locator('#repo-target-input');
+      await expect(reloadTargetInput).toBeVisible({ timeout: 10000 });
+      await reloadTargetInput.fill(fixtureRepo);
+      await expect(reloadTargetInput).toHaveValue(fixtureRepo);
       await page.getByTestId('analyze-submit-btn').click();
       await expect(page.getByText('auth.py').first()).toBeVisible({ timeout: 30000 });
       await page.getByTestId('tab-agent-btn').click();

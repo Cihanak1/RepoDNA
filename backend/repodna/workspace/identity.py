@@ -153,8 +153,38 @@ def build_workspace_snapshot(
     )
 
 
+def compute_repo_snapshot_id(repo_path: Path, commit_sha: str | None, is_dirty: bool) -> str:
+    """Computes a content-verified snapshot ID for dirty Git or non-Git repositories (COR-02)."""
+    hasher = hashlib.sha256()
+    hasher.update(f"{commit_sha or 'nogit'}|{int(is_dirty)}|".encode())
+    ignored = {".git", "node_modules", ".venv", "venv", "dist", "build", "__pycache__"}
+    files_hashed = 0
+    for root, dirs, files in os.walk(repo_path):
+        dirs[:] = sorted(d for d in dirs if d not in ignored and (not d.startswith(".") or d == ".repodna"))
+        for fname in sorted(files):
+            fpath = Path(root) / fname
+            if fpath.is_symlink():
+                continue
+            try:
+                st = fpath.stat()
+                if st.st_size > 2 * 1024 * 1024:
+                    continue
+                rel = fpath.relative_to(repo_path).as_posix()
+                digest = hashlib.blake2b(fpath.read_bytes(), digest_size=12).hexdigest()
+                hasher.update(f"{rel}:{digest}\n".encode())
+                files_hashed += 1
+                if files_hashed >= 2000:
+                    break
+            except OSError:
+                continue
+        if files_hashed >= 2000:
+            break
+    prefix = f"git:{commit_sha[:12]}+dirty:" if (commit_sha and is_dirty) else ("dir:" if commit_sha is None else f"git:{commit_sha[:12]}:")
+    return f"{prefix}{hasher.hexdigest()[:16]}"
+
+
 def check_workspace_freshness(snapshot: WorkspaceSnapshot) -> WorkspaceConsistencyStatus:
-    """Re-checks repository HEAD / dirty state to detect stale workspace snapshots."""
+    """Re-checks repository HEAD, dirty state, and content identity to detect stale workspace snapshots."""
     if snapshot.missing_or_failed_count > 0:
         return WorkspaceConsistencyStatus.INCOMPLETE
     for ref in snapshot.repositories:
@@ -164,4 +194,9 @@ def check_workspace_freshness(snapshot: WorkspaceSnapshot) -> WorkspaceConsisten
         commit_sha, _, is_dirty, _ = detect_git_metadata(p)
         if commit_sha != ref.commit_sha or is_dirty != ref.is_dirty:
             return WorkspaceConsistencyStatus.STALE
+        # For dirty Git repos or non-Git repos, also verify actual file content digest (COR-02)
+        if is_dirty or commit_sha is None:
+            current_snap_id = compute_repo_snapshot_id(p, commit_sha, is_dirty)
+            if ref.snapshot_id and ref.snapshot_id.startswith(("dir:", "git:")) and current_snap_id != ref.snapshot_id:
+                return WorkspaceConsistencyStatus.STALE
     return snapshot.consistency_status

@@ -118,7 +118,7 @@ export function activate(context: vscode.ExtensionContext): void {
         try {
           views.setStatusBar('$(sync~spin) RepoDNA: Analyzing...', 'Running static repository analysis');
           const { url } = await ensureBackend(folder);
-          const scanResp = await fetch(`${url}/api/analyze`, {
+          const scanResp = await backendManager!.authorizedFetch(`${url}/api/analyze`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -139,7 +139,7 @@ export function activate(context: vscode.ExtensionContext): void {
           state.lastError = null;
 
           // Fetch paginated quality findings
-          const qResp = await fetch(
+          const qResp = await backendManager!.authorizedFetch(
             `${url}/api/analyses/${encodeURIComponent(analysis.analysis_id)}/findings?limit=200`
           );
           if (qResp.ok) {
@@ -201,7 +201,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const st = getOrCreateState(folder);
       try {
         const { url } = await ensureBackend(folder);
-        const resp = await fetch(`${url}/api/live/sessions`, {
+        const resp = await backendManager!.authorizedFetch(`${url}/api/live/sessions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ target: folder.uri.fsPath }),
@@ -221,7 +221,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!folder) return;
       const st = getOrCreateState(folder);
       if (!st.liveSessionId || !backendManager?.url) return;
-      await fetch(`${backendManager.url}/api/live/sessions/${encodeURIComponent(st.liveSessionId)}/pause`, {
+      await backendManager.authorizedFetch(`${backendManager.url}/api/live/sessions/${encodeURIComponent(st.liveSessionId)}/pause`, {
         method: 'POST',
       });
       st.liveFreshness = 'paused';
@@ -232,7 +232,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!folder) return;
       const st = getOrCreateState(folder);
       if (!st.liveSessionId || !backendManager?.url || !st.liveSessionOwnedByExtension) return;
-      await fetch(`${backendManager.url}/api/live/sessions/${encodeURIComponent(st.liveSessionId)}`, {
+      await backendManager.authorizedFetch(`${backendManager.url}/api/live/sessions/${encodeURIComponent(st.liveSessionId)}`, {
         method: 'DELETE',
       });
       st.liveSessionId = null;
@@ -255,7 +255,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
       const cfg = vscode.workspace.getConfiguration('repodna', folder.uri);
       const budget = cfg.get<number>('defaultTokenBudget', 2048);
-      const resp = await fetch(
+      const resp = await backendManager.authorizedFetch(
         `${backendManager.url}/api/analyses/${encodeURIComponent(st.analysisId)}/agent/context`,
         {
           method: 'POST',
@@ -283,7 +283,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!st.analysisId || !backendManager?.url) return;
       const activeFile = vscode.window.activeTextEditor?.document.uri.fsPath;
       const rel = activeFile ? vscode.workspace.asRelativePath(activeFile, false) : '';
-      const resp = await fetch(
+      const resp = await backendManager.authorizedFetch(
         `${backendManager.url}/api/analyses/${encodeURIComponent(st.analysisId)}/agent/preflight`,
         {
           method: 'POST',
@@ -304,7 +304,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const st = getOrCreateState(folder);
       if (!st.analysisId) await runAnalysis();
       if (!st.analysisId || !backendManager?.url) return;
-      const resp = await fetch(
+      const resp = await backendManager.authorizedFetch(
         `${backendManager.url}/api/analyses/${encodeURIComponent(st.analysisId)}/agent/postflight`,
         {
           method: 'POST',
@@ -330,7 +330,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!folder) return;
       try {
         const { url } = await ensureBackend(folder);
-        const resp = await fetch(`${url}/api/ecosystem/doctor`);
+        const resp = await backendManager!.authorizedFetch(`${url}/api/ecosystem/doctor`);
         const text = await resp.text();
         output.appendLine('=== RepoDNA Doctor ===');
         output.appendLine(text);

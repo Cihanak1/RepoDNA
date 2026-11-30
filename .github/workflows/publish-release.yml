@@ -2,11 +2,12 @@
 # Triggered ONLY on published GitHub Releases (never on pull requests).
 #
 # Security & Ownership Policy:
-# - PyPI Trusted Publishing (OIDC) is isolated in its own job with `id-token: write`
-#   and gated behind repository variable `ENABLE_PYPI_PUBLISH == 'true'` because
-#   the `repodna` package name on PyPI is currently occupied by an unrelated project.
+# - PyPI Trusted Publishing (OIDC) targets `repodna-engine` in its own job with `id-token: write`
+#   and is gated behind repository variable `ENABLE_PYPI_PUBLISH == 'true'`.
 # - GHCR container publishing uses GitHub's native GITHUB_TOKEN (`packages: write`)
-#   with least-privilege scoping.
+#   with least-privilege scoping and is gated behind `ENABLE_GHCR_PUBLISH == 'true'`.
+# - VS Code Marketplace and Open VSX publishing are gated behind `ENABLE_VSCODE_PUBLISH == 'true'`
+#   and `ENABLE_OVSX_PUBLISH == 'true'` respectively.
 
 name: Release Distribution
 
@@ -23,10 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -40,15 +41,14 @@ jobs:
         run: twine check --strict dist/*
 
       - name: Upload Python dist artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: python-release-dist
           path: dist/
 
   publish-pypi:
-    name: Publish to PyPI (OIDC Trusted Publishing)
+    name: Publish repodna-engine to PyPI (OIDC Trusted Publishing)
     needs: build-python-dist
-    # Guarded until PyPI package name ownership / transfer is resolved
     if: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' }}
     runs-on: ubuntu-latest
     environment:
@@ -59,13 +59,13 @@ jobs:
       contents: read
     steps:
       - name: Download Python dist artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: python-release-dist
           path: dist/
 
       - name: Publish distribution via PyPI OIDC Trusted Publisher
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: dist/
 
@@ -78,10 +78,10 @@ jobs:
       packages: write
     steps:
       - name: Checkout release commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -89,7 +89,7 @@ jobs:
 
       - name: Extract Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -98,10 +98,46 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push multi-stage Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: docker/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  publish-vscode:
+    name: Publish VS Code Extension (Marketplace & Open VSX)
+    if: ${{ vars.ENABLE_VSCODE_PUBLISH == 'true' || vars.ENABLE_OVSX_PUBLISH == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Build & Package VSIX
+        working-directory: extensions/vscode
+        run: |
+          npm ci
+          npm run compile
+          npx --yes @vscode/vsce package --no-dependencies -o repodna.vsix
+
+      - name: Publish to VS Code Marketplace
+        if: ${{ vars.ENABLE_VSCODE_PUBLISH == 'true' }}
+        working-directory: extensions/vscode
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npx --yes @vscode/vsce publish --packagePath repodna.vsix
+
+      - name: Publish to Open VSX
+        if: ${{ vars.ENABLE_OVSX_PUBLISH == 'true' }}
+        working-directory: extensions/vscode
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx --yes ovsx publish repodna.vsix

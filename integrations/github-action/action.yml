@@ -81,6 +81,13 @@ outputs:
 runs:
   using: "composite"
   steps:
+    - name: Ensure repodna-engine is installed (self-contained from Action checkout)
+      shell: bash
+      run: |
+        if ! python3 -c "import repodna" >/dev/null 2>&1; then
+          python3 -m pip install --quiet "${GITHUB_ACTION_PATH}/../.."
+        fi
+
     - name: Run RepoDNA Architecture & Quality Guard (Zero-Execution)
       id: repodna-run
       shell: bash

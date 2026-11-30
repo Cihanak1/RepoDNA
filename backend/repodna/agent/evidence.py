@@ -102,7 +102,8 @@ def verify_agent_evidence(
         details = "Source snippet verified, but language uses partial static analysis (not full AST)."
 
     safe_snip, sec_count, _ = sanitize_untrusted_text(ev.code_snippet or "")
-    redacted_hash = sha256_short(safe_snip, 16) if sec_count > 0 else None
+    was_redacted = sec_count > 0 or "[REDACTED:" in safe_snip
+    redacted_hash = sha256_short(safe_snip, 16) if was_redacted else None
 
     ref = AgentEvidenceReference(
         evidence_id=ev.evidence_id,
@@ -115,7 +116,7 @@ def verify_agent_evidence(
         evidence_type=ev.evidence_type.value,
         symbol_name=ev.symbol_name,
         content_hash=ev.content_hash or "",
-        redacted=sec_count > 0,
+        redacted=sec_count > 0 or "[REDACTED:" in safe_snip,
         redacted_snippet_hash=redacted_hash,
         snippet=safe_snip,
         capability_level=ev.support_level.value,
