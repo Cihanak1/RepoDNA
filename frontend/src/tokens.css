@@ -24,14 +24,33 @@
   --layer-toolbar: 10;
   --layer-popover: 30;
   --layer-modal: 100;
+  --focus-ring: light-dark(#09535f, #75c9d0);
+  --rail-width: 56px;
+  --statusbar-height: 28px;
   accent-color:var(--brand-accent);
   scrollbar-width:thin;
   scrollbar-color:var(--border-subtle) var(--bg-panel);
 }
 :root:has(meta[name="color-scheme"][content="dark"]) { color-scheme:dark; }
 :root:has(meta[name="color-scheme"][content="light"]) { color-scheme:light; }
+:root[data-contrast="high"] {
+  --bg-canvas: light-dark(#ffffff, #0b0f13);
+  --bg-panel: light-dark(#ffffff, #11171d);
+  --bg-elevated: light-dark(#eef3f5, #1b242c);
+  --border-subtle: light-dark(#475963, #8fa3b0);
+  --text-primary: light-dark(#071318, #ffffff);
+  --text-secondary: light-dark(#1e333d, #d5e1e8);
+  --focus-ring: light-dark(#003d47, #9ceef5);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-fit: 0ms;
+  }
+}
 @theme inline {
   --color-canvas:var(--bg-canvas);
+  --color-surface:var(--bg-canvas);
   --color-panel:var(--bg-panel);
   --color-raised:var(--bg-elevated);
   --color-line:var(--border-subtle);

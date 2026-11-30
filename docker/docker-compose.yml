@@ -6,7 +6,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: repodna:0.13.0
+    image: repodna:0.14.0
     container_name: repodna-workstation
     user: "10001:10001"
     read_only: true

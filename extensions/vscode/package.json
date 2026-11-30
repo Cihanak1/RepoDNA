@@ -2,7 +2,7 @@
   "name": "repodna-vscode",
   "displayName": "RepoDNA",
   "description": "Local-first repository architecture and code intelligence.",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "repodna-dev",
   "license": "MIT",
   "repository": {
@@ -127,7 +127,7 @@
     "compile": "tsc -p ./",
     "typecheck": "tsc --noEmit -p ./",
     "test": "vitest run",
-    "package": "vsce package --no-dependencies -o repodna-0.13.0.vsix"
+    "package": "vsce package --no-dependencies -o repodna-0.14.0.vsix"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

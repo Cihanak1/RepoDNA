@@ -37,6 +37,10 @@ import { LiveWorkstationView } from './components/LiveWorkstationView';
 import { CodeQualityWorkstationView } from './components/CodeQualityWorkstationView';
 import { AgentIntelligenceWorkstationView } from './components/AgentIntelligenceWorkstationView';
 import { WorkspaceIntelligenceView } from './components/WorkspaceIntelligenceView';
+import { WorkstationActivityRail, type WorkstationDomain } from './components/WorkstationActivityRail';
+import { WorkstationStatusBar } from './components/WorkstationStatusBar';
+import { UnifiedFindingsView } from './components/UnifiedFindingsView';
+import { ReportCenterView } from './components/ReportCenterView';
 import { OnboardingTour } from './components/OnboardingTour';
 import { PanelResizer } from './components/PanelResizer';
 import { PassportViewer } from './components/PassportViewer';
@@ -117,6 +121,8 @@ export const App: React.FC = () => {
     | 'quality'
     | 'agent'
     | 'workspace'
+    | 'findings'
+    | 'reportcenter'
     | 'intelligence'
     | 'report'
     | 'guardian'
@@ -125,6 +131,45 @@ export const App: React.FC = () => {
     | 'history'
     | 'advisor'
   >('studio');
+
+  const [highContrast, setHighContrast] = useState<boolean>(() =>
+    readPreference<boolean>('highContrast', false, (v): v is boolean => typeof v === 'boolean')
+  );
+  useEffect(() => {
+    savePreference('highContrast', highContrast);
+    if (typeof document !== 'undefined') {
+      if (highContrast) {
+        document.documentElement.setAttribute('data-contrast', 'high');
+      } else {
+        document.documentElement.removeAttribute('data-contrast');
+      }
+    }
+  }, [highContrast]);
+
+  const activeDomain: WorkstationDomain =
+    activeTab === 'workspace'
+      ? 'workspace'
+      : activeTab === 'findings'
+      ? 'findings'
+      : activeTab === 'reportcenter' || activeTab === 'report'
+      ? 'reports'
+      : activeTab === 'agent'
+      ? 'agent'
+      : activeTab === 'live' || activeTab === 'history'
+      ? 'changes'
+      : activeTab === 'quality' || activeTab === 'intelligence'
+      ? 'code'
+      : 'architecture';
+
+  const handleSelectDomain = (domain: WorkstationDomain) => {
+    if (domain === 'workspace') setActiveTab('workspace');
+    else if (domain === 'architecture') setActiveTab('studio');
+    else if (domain === 'code') setActiveTab('quality');
+    else if (domain === 'findings') setActiveTab('findings');
+    else if (domain === 'changes') setActiveTab('live');
+    else if (domain === 'agent') setActiveTab('agent');
+    else if (domain === 'reports') setActiveTab('reportcenter');
+  };
 
   // Live Architecture Engine state (opt-in only; never auto-starts)
   const [liveSession, setLiveSession] = useState<LiveSessionInfo | null>(null);
@@ -892,7 +937,15 @@ export const App: React.FC = () => {
         />
       )}
 
-      <main id="main-workspace" tabIndex={-1} className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 flex flex-row overflow-hidden min-h-0">
+        {result && (
+          <WorkstationActivityRail
+            activeDomain={activeDomain}
+            onSelectDomain={handleSelectDomain}
+            findingsCount={result.health_report?.findings?.length ?? 0}
+          />
+        )}
+        <main id="main-workspace" tabIndex={-1} className="flex-1 flex flex-col overflow-hidden min-w-0">
         {activeTab === 'live' ? (
           <LiveWorkstationView
             sourceType={sourceType}
@@ -1135,6 +1188,17 @@ export const App: React.FC = () => {
           />
         ) : activeTab === 'workspace' ? (
           <WorkspaceIntelligenceView />
+        ) : activeTab === 'findings' ? (
+          <UnifiedFindingsView
+            result={result}
+            onInspectFile={handleSelectFileFromReport}
+          />
+        ) : activeTab === 'reportcenter' ? (
+          <ReportCenterView
+            result={result}
+            onOpenPassport={() => setActiveTab('passport')}
+            onOpenHealthReport={() => setActiveTab('report')}
+          />
         ) : activeTab === 'advisor' ? (
           <RefactoringAdvisorView
             result={result}
@@ -1161,7 +1225,25 @@ export const App: React.FC = () => {
             onSelectFileInStudio={handleSelectFileFromReport}
           />
         )}
-      </main>
+        </main>
+      </div>
+
+      <WorkstationStatusBar
+        repoName={result?.repo_name ?? null}
+        totalFiles={result?.total_files ?? 0}
+        liveStatus={liveSession ? liveSession.state.toUpperCase() : 'IDLE'}
+        workstationMode={workstationMode}
+        highContrast={highContrast}
+        onToggleMode={() => setWorkstationMode((v) => (v === 'simple' ? 'advanced' : 'simple'))}
+        onToggleHighContrast={() => setHighContrast((v) => !v)}
+        onResetLayout={() => {
+          setExplorerWidth(260);
+          setInspectorWidth(340);
+          setShowExplorer(true);
+          setShowInspector(true);
+          setFocusMode(false);
+        }}
+      />
 
       {/* Modals & Dialogs */}
       <FolderBrowserDialog

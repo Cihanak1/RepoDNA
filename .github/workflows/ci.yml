@@ -130,7 +130,7 @@ jobs:
       - name: Run Playwright Chromium E2E Suite
         working-directory: frontend
         run: |
-          npx playwright test e2e/intelligence-workstation.spec.ts e2e/timemachine.spec.ts e2e/advisor.spec.ts e2e/performance.spec.ts e2e/live-architecture.spec.ts e2e/deep-code-intelligence.spec.ts e2e/agent-intelligence.spec.ts --project=chromium
+          npx playwright test e2e/intelligence-workstation.spec.ts e2e/timemachine.spec.ts e2e/advisor.spec.ts e2e/performance.spec.ts e2e/live-architecture.spec.ts e2e/deep-code-intelligence.spec.ts e2e/agent-intelligence.spec.ts e2e/professional-workstation.spec.ts --project=chromium
 
       - name: Upload E2E Design & Workstation Screenshots
         if: always()
@@ -205,8 +205,8 @@ jobs:
 
       - name: Verify VSIX integrity
         run: |
-          test -s repodna-0.13.0.vsix
-          ls -lh repodna-0.13.0.vsix
+          test -s repodna-0.14.0.vsix
+          ls -lh repodna-0.14.0.vsix
 
   ecosystem-integration:
     name: Ecosystem Integration (Plugins, GitHub Action, Docker Non-Root Runtime)
