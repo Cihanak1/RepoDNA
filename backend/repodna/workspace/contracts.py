@@ -88,8 +88,14 @@ def _resolve_schema(
             return {}
         if target_file.exists() and target_file.is_file() and target_file.stat().st_size <= MAX_OPENAPI_BYTES:
             try:
+                from repodna.security.safe_yaml import safe_load_bounded_yaml
+
                 raw = target_file.read_text(encoding="utf-8", errors="replace")
-                ext_doc = json.loads(raw) if target_file.suffix.lower() == ".json" else yaml.safe_load(raw)
+                ext_doc = (
+                    json.loads(raw)
+                    if target_file.suffix.lower() == ".json"
+                    else safe_load_bounded_yaml(raw, max_bytes=MAX_OPENAPI_BYTES, max_aliases=0)
+                )
                 if isinstance(ext_doc, dict):
                     sub = _resolve_json_pointer(ext_doc, "#" + ptr_part) if ptr_part else ext_doc
                     return _resolve_schema(
@@ -175,7 +181,12 @@ def parse_openapi_file(
 
     raw_text = contract_file.read_text(encoding="utf-8", errors="replace")
     try:
-        doc = json.loads(raw_text) if contract_file.suffix.lower() == ".json" else yaml.safe_load(raw_text)
+        if contract_file.suffix.lower() == ".json":
+            doc = json.loads(raw_text)
+        else:
+            from repodna.security.safe_yaml import safe_load_bounded_yaml
+
+            doc = safe_load_bounded_yaml(raw_text, max_bytes=MAX_OPENAPI_BYTES, max_aliases=0)
     except Exception:
         return None
     if not isinstance(doc, dict) or not isinstance(doc.get("openapi"), str):
@@ -302,12 +313,18 @@ def discover_repository_contracts(
     explicit_paths: list[str] | None = None,
 ) -> list[ContractDefinition]:
     """Discovers OpenAPI 3.x contracts (and honestly flags Protobuf/AsyncAPI/GraphQL as PARTIAL/UNSUPPORTED)."""
+    from repodna.security.validators import is_safe_subpath
+
+    root_res = repo_root.resolve()
     found: list[ContractDefinition] = []
     seen_paths: set[Path] = set()
 
     candidates: list[Path] = []
     for ep in explicit_paths or []:
-        p = (repo_root / ep).resolve()
+        raw_p = repo_root / ep
+        if raw_p.is_symlink() or not is_safe_subpath(root_res, raw_p):
+            continue
+        p = raw_p.resolve()
         if p.exists() and p.is_file():
             candidates.append(p)
 
@@ -315,13 +332,15 @@ def discover_repository_contracts(
         for p in sorted(repo_root.glob(pattern))[:15]:
             if any(part in ("node_modules", ".venv", ".git", "dist") for part in p.parts):
                 continue
-            candidates.append(p)
+            if p.is_symlink() or not is_safe_subpath(root_res, p):
+                continue
+            candidates.append(p.resolve())
 
     for p in candidates:
         if p in seen_paths:
             continue
         seen_paths.add(p)
-        parsed = parse_openapi_file(p, repo_root=repo_root, repository_id=repository_id, repository_alias=repository_alias)
+        parsed = parse_openapi_file(p, repo_root=root_res, repository_id=repository_id, repository_alias=repository_alias)
         if parsed is not None:
             found.append(parsed)
 
@@ -330,7 +349,9 @@ def discover_repository_contracts(
         for p in sorted(repo_root.glob(f"**/*{ext}"))[:10]:
             if any(part in ("node_modules", ".venv", ".git", "dist") for part in p.parts):
                 continue
-            rel = p.relative_to(repo_root).as_posix()
+            if p.is_symlink() or not is_safe_subpath(root_res, p):
+                continue
+            rel = p.resolve().relative_to(root_res).as_posix()
             found.append(
                 ContractDefinition(
                     contract_id=f"ctr_{hashlib.sha256(f'{repository_id}|{rel}'.encode()).hexdigest()[:12]}",
