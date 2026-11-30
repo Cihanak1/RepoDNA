@@ -87,6 +87,11 @@ export const App: React.FC = () => {
   const [defaultWorkspacePath, setDefaultWorkspacePath] = useState<string>('');
   const [sourceType, setSourceType] = useState<SourceType>('local');
   const [targetInput, setTargetInput] = useState<string>('');
+  const userEditedTargetRef = useRef<boolean>(false);
+  const handleTargetInputChange = useCallback((nextVal: string) => {
+    userEditedTargetRef.current = true;
+    setTargetInput(nextVal);
+  }, []);
   const [branchInput, setBranchInput] = useState<string>('');
   const [limits, setLimits] = useState<ScanLimits>({
     max_files: 2500,
@@ -258,14 +263,14 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Fetch backend health metadata on mount (does NOT auto-scan any files)
+  // Fetch backend health metadata on mount (does NOT auto-scan any files; never overrides user-edited input)
   useEffect(() => {
     let mounted = true;
     fetchBackendHealth()
       .then((info) => {
         if (!mounted) return;
         setDefaultWorkspacePath(info.default_workspace);
-        setTargetInput((prev) => (prev ? prev : info.default_workspace));
+        setTargetInput((prev) => (userEditedTargetRef.current || prev ? prev : info.default_workspace));
       })
       .catch((err) => {
         if (!mounted) return;
@@ -668,6 +673,7 @@ export const App: React.FC = () => {
       if (job.status === 'completed') {
         const fullResult = await fetchJobResultWithRetry(job.job_id);
         setResult(fullResult);
+        setActiveTab('studio');
         setActiveJob(null);
         setSelectedFileId(fullResult.files[0]?.id ?? null);
         return;
@@ -824,7 +830,7 @@ export const App: React.FC = () => {
         sourceType={sourceType}
         onSourceTypeChange={setSourceType}
         targetInput={targetInput}
-        onTargetInputChange={setTargetInput}
+        onTargetInputChange={handleTargetInputChange}
         branchInput={branchInput}
         onBranchInputChange={setBranchInput}
         limits={limits}
