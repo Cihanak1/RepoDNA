@@ -90,9 +90,8 @@ export const WorkstationActivityRail: React.FC<WorkstationActivityRailProps> = (
             key={item.id}
             type="button"
             data-testid={`rail-${item.id}-btn`}
-            aria-label={item.label}
             aria-current={active ? 'page' : undefined}
-            title={item.label}
+            title={item.badge !== undefined ? `${item.label} (${item.badge})` : item.label}
             onClick={() => onSelectDomain(item.id)}
             className={`relative w-11 py-1.5 rounded flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 ${
               active
@@ -104,7 +103,6 @@ export const WorkstationActivityRail: React.FC<WorkstationActivityRailProps> = (
             <span className="truncate max-w-[42px] leading-tight">{item.label}</span>
             {item.badge !== undefined && (
               <span
-                aria-label={`${item.badge} ${isTr ? 'bulgu' : 'findings'}`}
                 className="absolute -top-0.5 -right-0.5 px-1 min-w-[16px] h-4 rounded-full bg-danger-solid text-white text-[9px] font-semibold flex items-center justify-center"
               >
                 {item.badge > 99 ? '99+' : item.badge}
