@@ -1,0 +1,96 @@
+name: "RepoDNA Architecture & Quality Guard"
+description: "Local-first, zero-execution static architecture, circular dependency, code quality, and SARIF 2.1.0 guard."
+author: "RepoDNA"
+
+inputs:
+  repository-path:
+    description: "Relative path to the repository to analyze."
+    required: false
+    default: "."
+  analysis-profile:
+    description: "Analysis profile (advisory or enforce)."
+    required: false
+    default: "advisory"
+  quality-enabled:
+    description: "Run Deep Code Intelligence quality analysis."
+    required: false
+    default: "true"
+  architecture-enabled:
+    description: "Run architecture graph and contract analysis."
+    required: false
+    default: "true"
+  fail-on-severity:
+    description: "Minimum severity to fail workflow in enforce profile (none, critical, warning, info)."
+    required: false
+    default: "none"
+  baseline-ref:
+    description: "Optional base Git ref/SHA for PR before/after regression comparison."
+    required: false
+    default: ""
+  rules-config:
+    description: "Optional declarative plugin manifest path inside the repository."
+    required: false
+    default: ""
+  output-format:
+    description: "Primary report format (json or markdown)."
+    required: false
+    default: "json"
+  output-path:
+    description: "Output directory for RepoDNA report and SARIF artifacts."
+    required: false
+    default: "repodna-reports"
+  cache-enabled:
+    description: "Use RepoDNA persistent SQLite WAL cache."
+    required: false
+    default: "true"
+  workers:
+    description: "Bounded worker count (1..8)."
+    required: false
+    default: "2"
+
+outputs:
+  verdict:
+    description: "Overall static verdict (PASS, WARNING, FAIL, INCONCLUSIVE)."
+    value: ${{ steps.repodna-run.outputs.verdict }}
+  finding-count:
+    description: "Total active quality and plugin findings."
+    value: ${{ steps.repodna-run.outputs.finding_count }}
+  new-finding-count:
+    description: "New findings introduced relative to baseline-ref (when available)."
+    value: ${{ steps.repodna-run.outputs.new_finding_count }}
+  architecture-violation-count:
+    description: "Active architecture rule/cycle findings."
+    value: ${{ steps.repodna-run.outputs.architecture_violation_count }}
+  report-path:
+    description: "Path to generated JSON/Markdown report."
+    value: ${{ steps.repodna-run.outputs.report_path }}
+  sarif-path:
+    description: "Path to generated SARIF 2.1.0 file."
+    value: ${{ steps.repodna-run.outputs.sarif_path }}
+  completeness:
+    description: "Analysis completeness status (complete or incomplete)."
+    value: ${{ steps.repodna-run.outputs.completeness }}
+  analysis-status:
+    description: "Machine-readable execution status."
+    value: ${{ steps.repodna-run.outputs.analysis_status }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run RepoDNA Architecture & Quality Guard (Zero-Execution)
+      id: repodna-run
+      shell: bash
+      env:
+        REPODNA_INPUT_REPO_PATH: ${{ inputs.repository-path }}
+        REPODNA_INPUT_PROFILE: ${{ inputs.analysis-profile }}
+        REPODNA_INPUT_QUALITY: ${{ inputs.quality-enabled }}
+        REPODNA_INPUT_ARCH: ${{ inputs.architecture-enabled }}
+        REPODNA_INPUT_FAIL_SEVERITY: ${{ inputs.fail-on-severity }}
+        REPODNA_INPUT_BASELINE_REF: ${{ inputs.baseline-ref }}
+        REPODNA_INPUT_RULES_CONFIG: ${{ inputs.rules-config }}
+        REPODNA_INPUT_FORMAT: ${{ inputs.output-format }}
+        REPODNA_INPUT_OUTPUT_PATH: ${{ inputs.output-path }}
+        REPODNA_INPUT_CACHE: ${{ inputs.cache-enabled }}
+        REPODNA_INPUT_WORKERS: ${{ inputs.workers }}
+      run: |
+        python3 "${GITHUB_ACTION_PATH}/run_action.py"
