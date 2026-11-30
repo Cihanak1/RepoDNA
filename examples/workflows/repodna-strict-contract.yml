@@ -1,0 +1,35 @@
+# Reusable CI Template: Strict Architecture Contract Enforcement
+name: RepoDNA Strict Contract Enforcement
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  repodna-enforce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install RepoDNA
+        run: |
+          python -m pip install "https://github.com/Cihanak1/RepoDNA/releases/download/v0.12.0/repodna-0.12.0-py3-none-any.whl"
+
+      - name: Run RepoDNA Enforce Mode
+        uses: Cihanak1/RepoDNA/integrations/github-action@v0.12.0
+        with:
+          repository-path: "."
+          analysis-profile: "enforce"
+          fail-on-severity: "critical"
+          baseline-ref: ${{ github.event.pull_request.base.sha }}
+          rules-config: "examples/plugins/layered-architecture.yml"

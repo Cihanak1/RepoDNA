@@ -1,0 +1,35 @@
+# Reusable CI Template: SARIF 2.1.0 Artifact Generation (Fork-Safe)
+# Note: Uploading to GitHub Code Scanning requires `security-events: write` and repository Code Scanning enabled.
+name: RepoDNA SARIF Export
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  repodna-sarif:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install RepoDNA
+        run: |
+          python -m pip install "https://github.com/Cihanak1/RepoDNA/releases/download/v0.12.0/repodna-0.12.0-py3-none-any.whl"
+
+      - name: Generate Verified SARIF 2.1.0
+        run: repodna quality . --format sarif --output repodna-quality.sarif
+
+      - name: Upload SARIF Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: repodna-sarif
+          path: repodna-quality.sarif
