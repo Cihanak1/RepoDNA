@@ -47,7 +47,7 @@ class EcosystemHandshakeResponse(BaseModel):
     read_only: bool = True
     local_first: bool = True
     zero_execution: bool = True
-    mcp_tool_count: int = 42
+    mcp_tool_count: int = 47
     plugin_schema_version: str = PLUGIN_SCHEMA_VERSION
     capabilities: dict[str, Any] = Field(default_factory=dict)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -121,6 +121,7 @@ def build_ecosystem_handshake(client_protocol: str | None = None) -> EcosystemHa
             "live_architecture": True,
             "agent_intelligence": True,
             "declarative_plugins": True,
+            "multi_repository_workspace": True,
             "sarif_export": True,
             "mcp_server": True,
             "supported_ast_languages": langs,

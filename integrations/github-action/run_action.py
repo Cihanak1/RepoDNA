@@ -88,6 +88,45 @@ def run_github_action(env: dict[str, str] | None = None) -> tuple[int, dict[str,
     rules_cfg = e.get("REPODNA_INPUT_RULES_CONFIG", "").strip()
     out_dir = Path(e.get("REPODNA_INPUT_OUTPUT_PATH", "repodna-reports").strip() or "repodna-reports").resolve()
     use_cache = e.get("REPODNA_INPUT_CACHE", "true").strip().lower() == "true"
+    ws_manifest = e.get("REPODNA_INPUT_WORKSPACE_MANIFEST", "").strip()
+
+    if ws_manifest:
+        from repodna.workspace.federation import get_workspace_orchestrator
+        from repodna.workspace.models import WorkspaceValidationError
+
+        out_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            ws_res = get_workspace_orchestrator().analyze_manifest_file(
+                ws_manifest, use_incremental_cache=use_cache
+            )
+        except WorkspaceValidationError as exc:
+            sys.stderr.write(f"[repodna-action] Workspace manifest error [{exc.code}]: {exc.message}\n")
+            return int(CLIExitCode.INVALID_CONFIG), {
+                "verdict": "INCONCLUSIVE",
+                "completeness": "incomplete",
+                "analysis_status": f"workspace_invalid:{exc.code}",
+            }
+
+        ws_report_file = out_dir / "repodna-workspace-report.json"
+        ws_report_file.write_text(ws_res.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        incomplete = ws_res.snapshot.missing_or_failed_count > 0
+        ws_verdict = ws_res.policy_report.verdict.value.upper()
+        ws_outputs = {
+            "verdict": "INCONCLUSIVE" if incomplete else ws_verdict,
+            "finding_count": str(len(ws_res.policy_report.findings)),
+            "new_finding_count": "0",
+            "architecture_violation_count": str(len(ws_res.policy_report.findings)),
+            "report_path": str(ws_report_file),
+            "sarif_path": "",
+            "completeness": "incomplete" if incomplete else "complete",
+            "analysis_status": "workspace_incomplete_missing_repo" if incomplete else "workspace_ok",
+        }
+        write_github_output(ws_outputs)
+        if incomplete:
+            return int(CLIExitCode.INCOMPLETE_ANALYSIS), ws_outputs
+        if profile == "enforce" and ws_verdict == "FAIL":
+            return int(CLIExitCode.POLICY_VIOLATION), ws_outputs
+        return int(CLIExitCode.SUCCESS), ws_outputs
 
     repo_root = Path(repo_rel).resolve()
     if not repo_root.exists() or not repo_root.is_dir():

@@ -188,7 +188,7 @@ def test_quality_api_cli_and_34_mcp_tools(tmp_path: Path, capsys: object) -> Non
     # MCP 34 tools + protocol invocation of all 7 new read-only tools
     mcp = RepoDNAMCPServer(allowed_roots=[tmp_path])
     tools = mcp.get_tools_list()
-    assert len(tools) == 42
+    assert len(tools) == 47
     for tname in (
         "repodna_code_quality",
         "repodna_get_quality_findings",

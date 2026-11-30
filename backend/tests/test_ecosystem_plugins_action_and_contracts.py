@@ -63,7 +63,7 @@ def test_ecosystem_handshake_compatible_and_mismatch() -> None:
     data = resp_ok.json()
     assert data["protocol_version"] == ECOSYSTEM_PROTOCOL_VERSION
     assert data["compatible"] is True
-    assert data["mcp_tool_count"] == 42
+    assert data["mcp_tool_count"] == 47
     assert data["read_only"] is True
     assert data["zero_execution"] is True
     assert data["capabilities"]["declarative_plugins"] is True

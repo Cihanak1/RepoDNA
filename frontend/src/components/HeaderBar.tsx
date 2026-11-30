@@ -12,6 +12,7 @@ import {
   Github,
   Globe,
   History,
+  Layers,
   Moon,
   Play,
   Radio,
@@ -62,6 +63,7 @@ interface HeaderBarProps {
     | 'live'
     | 'quality'
     | 'agent'
+    | 'workspace'
     | 'intelligence'
     | 'report'
     | 'guardian'
@@ -75,6 +77,7 @@ interface HeaderBarProps {
       | 'live'
       | 'quality'
       | 'agent'
+      | 'workspace'
       | 'intelligence'
       | 'report'
       | 'guardian'
@@ -471,6 +474,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             >
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden md:inline">{t('agent.tabLabel', 'Agent')}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="tab-workspace-btn"
+              aria-label={t('workspace.tabLabel', 'Workspaces')}
+              title={t('workspace.title', 'Multi-Repository Workspace Intelligence')}
+              onClick={() => onTabChange('workspace')}
+              aria-pressed={activeTab === 'workspace'}
+              className={`px-2.5 py-1 min-h-7 min-w-7 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                activeTab === 'workspace'
+                  ? 'bg-accent-solid text-white shadow-xs'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">{t('workspace.tabLabel', 'Workspaces')}</span>
             </button>
             <button
               type="button"

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BackendManager,
   isLoopbackUrl,
+  isPathWithinAuthorizedRoots,
   redactLogLine,
   verifyBackendHandshake,
 } from '../backend';
@@ -114,5 +115,94 @@ describe('VS Code Extension — Webview CSP & XSS Defense', () => {
     expect(html).not.toContain('unsafe-eval');
     expect(html).not.toContain('evil</title><script>');
     expect(html).not.toContain('src/</script><img');
+  });
+});
+
+describe('VS Code Extension — Multi-Repository & Host Lifecycle Verification', () => {
+  it('enforces strict multi-root evidence isolation across authorized repository roots', () => {
+    const rootA = path.resolve('/tmp/ws/repo_a');
+    const rootB = path.resolve('/tmp/ws/repo_b');
+    const unauthorizedRoot = path.resolve('/tmp/ws/secret_repo');
+
+    expect(isPathWithinAuthorizedRoots([rootA, rootB], path.join(rootA, 'src/api.py'))).toBe(true);
+    expect(isPathWithinAuthorizedRoots([rootA, rootB], path.join(rootB, 'src/client.ts'))).toBe(true);
+    expect(
+      isPathWithinAuthorizedRoots([rootA, rootB], path.join(unauthorizedRoot, 'credentials.env'))
+    ).toBe(false);
+    expect(
+      isPathWithinAuthorizedRoots([rootA], path.join(rootA, '..', 'repo_b', 'src/client.ts'))
+    ).toBe(false);
+  });
+
+  it('verifies end-to-end backend handshake, workspace analysis, impact, and clean disposal', async () => {
+    const server = http.createServer((req, res) => {
+      if (req.url?.startsWith('/api/ecosystem/handshake')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            service: 'repodna-backend',
+            product_version: '0.13.0',
+            protocol_version: '1.0',
+            min_protocol_version: '1.0',
+            compatible: true,
+            compatibility_message: 'Compatible',
+            read_only: true,
+            local_first: true,
+            zero_execution: true,
+            mcp_tool_count: 47,
+            plugin_schema_version: '1.0',
+            capabilities: { multi_repository_workspace: true },
+          })
+        );
+        return;
+      }
+      if (req.url === '/api/workspaces/analyze' && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            workspace_id: 'ws_host_test',
+            workspace_name: 'Host Integration Test',
+            snapshot: { consistency_status: 'VERIFIED_VECTOR', available_count: 2 },
+          })
+        );
+        return;
+      }
+      if (req.url === '/api/workspaces/impact' && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            workspace_id: 'ws_host_test',
+            changed_alias: 'provider',
+            direct_impacts: [{ repository_alias: 'consumer', impact_level: 'DIRECT_VERIFIED' }],
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const manager = new BackendManager(() => {});
+    try {
+      const conn = await manager.ensureConnected({
+        configuredBackendUrl: `http://127.0.0.1:${port}`,
+        pythonPath: 'python',
+        autoStartBackend: false,
+        isWorkspaceTrusted: true,
+      });
+      expect(conn.handshake.mcp_tool_count).toBe(47);
+      const ws = await manager.analyzeWorkspaceManifest('repodna-workspace.yml');
+      expect(ws.workspace_id).toBe('ws_host_test');
+      const imp = await manager.computeWorkspaceImpact('repodna-workspace.yml', 'provider');
+      expect(imp.changed_alias).toBe('provider');
+      manager.dispose();
+      expect(manager.isOwnedProcessRunning()).toBe(false);
+    } finally {
+      manager.dispose();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

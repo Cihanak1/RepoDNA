@@ -1,12 +1,25 @@
 # RepoDNA — Developer Repository Intelligence Platform
 
 [![CI](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml/badge.svg)](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.12.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
+[![Release](https://img.shields.io/badge/release-v0.13.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-**RepoDNA** is an evidence-based, local-first AI Agent Intelligence, deep code quality, live architecture, and developer ecosystem platform for local source directories and public GitHub repositories.
+**RepoDNA** is an evidence-based, local-first Multi-Repository Intelligence, AI Agent Intelligence, deep code quality, live architecture, and developer ecosystem platform.
+
+---
+
+## Multi-Repository Intelligence (v0.13.0 Release)
+
+RepoDNA v0.13.0 extends RepoDNA's deterministic, zero-execution intelligence across multiple explicitly authorized local repositories via `repodna-workspace.yml`:
+
+- **Canonical Repository Identity & Secure Manifests (`repodna.workspace.identity`, `manifest`)**: Hashes canonical paths so same-basename repositories are never merged; blocks executable manifest keys, duplicate aliases, and unauthorized paths; marks missing repositories honestly as `MISSING` / `INCOMPLETE` / `INCONCLUSIVE`.
+- **Multilingual Package Resolution & Version Constraints (`repodna.workspace.packages`)**: Static metadata extraction across Python, JS/TS, C#, Java, Go, Rust, and C/C++ with ecosystem-aware constraint checks and explicit `AMBIGUOUS_PROVIDER` detection.
+- **Zero-Execution Static Service Catalog & SSRF-Safe OpenAPI 3.0/3.1 Contracts (`services`, `contracts`, `compatibility`)**: Extracts static routes/specs, blocks remote `$ref` SSRF and circular `$ref` DoS, and evaluates variance-aware structural compatibility (`BREAKING`, `POTENTIALLY_BREAKING`, `NON_BREAKING`, `UNKNOWN`).
+- **Federated Incremental Orchestration, Topology, Impact & Policies (`federation`, `topology`, `impact`, `policies`)**: Bounded concurrency, per-repository incremental reuse (`9/10` repos reused on single-repo edit in `10`-repo benchmark), verified vs candidate edges/cycles, bounded hop impact propagation, and declarative workspace policies.
+- **Global Token-Budgeted Workspace Agent Context, 47 Read-Only MCP Tools & Workstation UI**: Adds `5` new read-only workspace MCP tools (preserving all `42` legacy tools = `47` total), `repodna workspace ...` CLI, `/api/workspaces/*` REST API, `WorkspaceIntelligenceView` React Workstation, VS Code multi-root client helpers, and GitHub Action `workspace-manifest` mode.
+- **Safe Installation & PyPI Collision Notice**: `repodna` on PyPI is occupied by an unrelated project (`github.com/repodna/repodna`). Install strictly from official [GitHub Releases](https://github.com/Cihanak1/RepoDNA/releases) (`pip install repodna-0.13.0-py3-none-any.whl`) or source checkout.
 
 ---
 

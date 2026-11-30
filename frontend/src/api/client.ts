@@ -809,3 +809,60 @@ export async function fetchAgentDiagnostics(): Promise<AgentTelemetrySummary> {
   return handleResponse<AgentTelemetrySummary>(resp);
 }
 
+// --- Multi-Repository Workspace Intelligence API (v0.13.0) ---
+
+import type {
+  WorkspaceAnalysisResult,
+  WorkspaceContextPack,
+  WorkspaceFreshnessResponse,
+  WorkspaceImpactReport,
+} from '../types/workspace';
+
+export async function analyzeWorkspace(body: {
+  manifest_path: string;
+  use_incremental_cache?: boolean;
+}): Promise<WorkspaceAnalysisResult> {
+  const resp = await fetch(`${API_BASE}/workspaces/analyze`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<WorkspaceAnalysisResult>(resp);
+}
+
+export async function fetchWorkspaceImpact(body: {
+  manifest_path: string;
+  changed_alias: string;
+  changed_targets?: string[];
+}): Promise<WorkspaceImpactReport> {
+  const resp = await fetch(`${API_BASE}/workspaces/impact`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<WorkspaceImpactReport>(resp);
+}
+
+export async function fetchWorkspaceContext(body: {
+  manifest_path: string;
+  task: string;
+  token_budget?: number;
+}): Promise<WorkspaceContextPack> {
+  const resp = await fetch(`${API_BASE}/workspaces/context`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<WorkspaceContextPack>(resp);
+}
+
+export async function fetchWorkspaceFreshness(
+  workspaceId: string
+): Promise<WorkspaceFreshnessResponse> {
+  const resp = await fetch(
+    `${API_BASE}/workspaces/${encodeURIComponent(workspaceId)}/freshness`
+  );
+  return handleResponse<WorkspaceFreshnessResponse>(resp);
+}
+
+

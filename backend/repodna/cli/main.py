@@ -25,6 +25,7 @@ from repodna.brain.retrieval import SmartRetrievalEngine
 from repodna.cli.agent_cmd import handle_agent_command, register_agent_subcommands
 from repodna.cli.installer import AgentInstaller, run_doctor
 from repodna.cli.plugin_cmd import handle_plugin_command, register_plugin_subcommands
+from repodna.cli.workspace_cmd import handle_workspace_command, register_workspace_subparser
 from repodna.context.builder import AgentContextBuilder
 from repodna.contract import (
     ArchitectureContract,
@@ -1041,6 +1042,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
     register_agent_subcommands(sub)
     register_plugin_subcommands(sub)
+    register_workspace_subparser(sub)
 
     return parser
 
@@ -1059,6 +1061,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "plugin":
         return handle_plugin_command(args)
+
+    if args.command == "workspace":
+        return handle_workspace_command(args)
 
     if args.command == "analyze":
         source_type = _detect_source_type(args.target)
