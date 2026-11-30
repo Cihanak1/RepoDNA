@@ -250,6 +250,8 @@ async def loopback_security_middleware(request: Request, call_next: Any) -> Resp
     if origin_hdr:
         extra_raw = os.environ.get("REPODNA_ALLOWED_ORIGINS", "")
         extra_allowed = {o.strip().rstrip("/") for o in extra_raw.split(",") if o.strip()}
+        if host_name == "testserver" and _is_testserver_allowed():
+            extra_allowed |= {"http://127.0.0.1:5173", "http://localhost:5173"}
         req_host_port = _normalize_host_port(host_hdr, request.url.scheme)
         origin_host_port = _extract_origin_host_port(origin_hdr)
         is_same_origin = bool(origin_host_port and req_host_port and origin_host_port == req_host_port)
