@@ -1,14 +1,14 @@
 # RepoDNA — Architecture & Code Intelligence Workstation
 
 [![CI](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml/badge.svg)](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.0.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
+[![Release](https://img.shields.io/badge/release-v1.0.1-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7%20%2F%205.8-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-**RepoDNA** is a local-first, zero-execution repository architecture, deep code quality, multi-repository, and AI agent intelligence platform for developers and AI coding agents.
+**RepoDNA** is a local-first repository architecture, deep code quality, multi-repository, and AI agent intelligence platform with zero execution of analyzed target repository code.
 
-| Professional Workstation (1440px) | Code Quality & Complexity (1920px) |
+| Professional Workstation (1440×900) | Code Quality & Complexity (1440×900) |
 | :---: | :---: |
 | ![Agent Workstation Desktop](./docs/design/after/agent-workstation-1440x900.png) | ![Quality Overview](./docs/design/after/quality-overview-1440.png) |
 
@@ -16,17 +16,17 @@
 
 ## Quickstart
 
-Install from the verified [GitHub Release v1.0.0](https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.0) wheel (bundles the full production React Workstation UI — no Node.js build required):
+Install from the verified [GitHub Release v1.0.1](https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.1) wheel (bundles the full production React Workstation UI — no Node.js build required):
 
 ```bash
 # 1. Install the official release wheel into a Python 3.12+ virtual environment
-pip install repodna_engine-1.0.0-py3-none-any.whl
+pip install repodna_engine-1.0.1-py3-none-any.whl
 
 # 2. Verify environment & ecosystem health
 repodna --version
 repodna doctor
 
-# 3. Launch the local Workstation UI at http://127.0.0.1:8000
+# 3. Launch the local Workstation UI at http://127.0.0.1:8000 (auto-enables per-launch session auth)
 repodna start --open-browser
 
 # 4. Run CLI analysis or try the included multi-repository demo workspace
@@ -51,11 +51,13 @@ repodna workspace analyze demo/repodna-workspace.yml --format json
 
 ## Verified Performance & Accuracy Summary
 
-- **Agent Retrieval (11 Repos, 52 Held-Out Tasks)** ([`docs/agent/BENCHMARKS.md`](./docs/agent/BENCHMARKS.md)): **92.68%** File Recall@5, **95.24%** Symbol Recall@5, **0.8545** nDCG@5, **54.99 ms** P50 retrieval latency, **95.5%** repeated payload reduction via acknowledged delta packs, **100%** token budget compliance.
-- **Real Open-Source Multi-Repository Validation** ([`benchmarks/results/v100_real_multi_repo_validation.json`](./benchmarks/results/v100_real_multi_repo_validation.json)):
-  - Pallets Stack (`markupsafe@3.0.2` + `jinja@3.1.5` + `flask@3.1.0`, `402` files): **1.0000** precision / **1.0000** recall, `3/3` warm reuse (`3,466.99 ms` → `923.74 ms`).
-  - Encode HTTP Stack (`httpcore@1.0.7` + `httpx@0.28.1`, `205` files): **1.0000** precision / **1.0000** recall, `2/2` warm reuse (`2,314.99 ms` → `585.62 ms`).
-- **Declarative Plugin Overhead** ([`docs/ecosystem/BENCHMARKS.md`](./docs/ecosystem/BENCHMARKS.md)): `0.925 ms` median evaluation across 4 rule packs on 388 files (`0.172%` of core analysis time).
+- **v1.0.1 Held-Out AI Retrieval & Negative-Task Abstention** ([`benchmarks/results/v101_ai_retrieval_abstention.json`](./benchmarks/results/v101_ai_retrieval_abstention.json)): **91.67%** File Recall@5 (`12` positive tasks) and **86.67%** negative-task abstention accuracy (`13/15` out-of-scope tasks) using the estimated local tokenizer (`heuristic_code_v1`). Earlier `v0.11.0` 11-repo / 52-task benchmark archived in [`docs/agent/BENCHMARKS.md`](./docs/agent/BENCHMARKS.md).
+- **v1.0.1 Large Repository Stress Benchmarks** ([`benchmarks/results/v101_large_repo_stress.json`](./benchmarks/results/v101_large_repo_stress.json)): Real `RepoDNA` (`504` files, `93,316` LOC) `1,046 ms` cold → `261 ms` warm (`4.02×`); synthetic `1,050` files `1,789 ms` → `555 ms` (`3.22×`); synthetic `5,050` files `12,622 ms` → `4,836 ms` (`2.61×`, `120 MB` RSS).
+- **v1.0.1 Real Open-Source Multi-Repository Validation** ([`benchmarks/results/v100_real_multi_repo_validation.json`](./benchmarks/results/v100_real_multi_repo_validation.json)):
+  - Pallets Stack (`markupsafe@3.0.2` + `jinja@3.1.5` + `flask@3.1.0`, `402` files, `N=2` declared package edges): **2/2** precision/recall, `3/3` warm reuse (`3,840 ms` → `911 ms`).
+  - Encode HTTP Stack (`httpcore@1.0.7` + `httpx@0.28.1`, `205` files, `N=1` declared package edge): **1/1** precision/recall, `2/2` warm reuse (`2,577 ms` → `557 ms`).
+  - *(Small sample caveat: these 3 edges validate Python package declarations only and do not imply 100% general cross-ecosystem accuracy.)*
+- **Declarative Plugin Overhead (v0.11.0 baseline)** ([`docs/ecosystem/BENCHMARKS.md`](./docs/ecosystem/BENCHMARKS.md)): `0.925 ms` median evaluation across 4 rule packs on 388 files (`0.172%` of core analysis time).
 
 ---
 

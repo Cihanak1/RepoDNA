@@ -4,6 +4,18 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-11-30
+
+### Security & Reliability Closure (`SEC-01` – `SEC-15`, `COR-01` – `COR-04`)
+- **Workspace & MCP Authorization (`SEC-01`, `COR-01`)**: Enforced fail-closed `authorized_roots` containment across all 5 MCP workspace tools (`allowed_roots`) and all REST workspace routes (including cached freshness checks), and fixed `_get_agent_service` to pass canonical resolved paths to `SymbolIndexer`.
+- **Contract & Historical Evidence Containment (`SEC-02`, `SEC-03`)**: Enforced symlink/containment/size/binary guards on architecture contract discovery & reading and applied centralized `is_sensitive_relative_path` blocking (`.env*`, private keys, credential files/dirs) to Git historical blob evidence.
+- **Unified Secret Redaction & Bounded Expansion (`SEC-04`, `SEC-11`, `SEC-12`)**: Centralized `redact_secrets_unified` (multiline PEM key blocks, modern PAT/API tokens, Bearer headers, DB URI credentials, quoted/unquoted assignments) across Brain, History, Legacy Context, Agent Context, REST, and MCP; migrated `ProgressiveContextExpander` to `safe_read_evidence_file`.
+- **Local API Session Auth, Host/Origin & VS Code Identity (`SEC-05`, `SEC-13`, `SEC-14`)**: Added per-launch `REPODNA_API_TOKEN` with `HttpOnly; SameSite=Strict` cookie bootstrap for same-origin bundled WebUI, exact-origin enforcement, strict `Host` validation (rejecting missing `Host` and production `testserver`), HMAC-SHA256 `instance_proof` handshake verification and `redirect: 'error'` in the VS Code extension, `localResourceRoots: []` in Webview, and `fs.realpathSync` containment in diagnostics.
+- **Bounded YAML, OpenAPI Containment, Live SQLite Recovery & Plugin ReDoS (`SEC-07` – `SEC-10`)**: Added alias-disabled bounded YAML loader (`safe_yaml.py`), symlink/containment guards on OpenAPI discovery, non-blocking exclusive revalidate-quarantine-rebuild recovery in `LiveStatePersistence`, and a structural linear-time regex validator for declarative plugins.
+- **Correctness, Cache Lifecycle & UI Race (`COR-02` – `COR-04`)**: Closed MCP/REST/Workspace snapshot freshness blind spots (C/C++ extensions, `.repodna/*`, content hashing, revision-keyed quality cache), integrated `quality_reports` into SQLite cache migration/clear/quota/recovery, and fixed frontend health-hydration race + `setActiveTab('studio')` consistency.
+- **Supply Chain, SBOM & Distribution (`SEC-06`, `SEC-15`)**: Rebuilt `scripts/generate_sbom.py` for full transitive Python runtime + exact `package-lock.json` versions + `%40`-encoded PURLs (`68` components, `42` dependency nodes), verified `0` vulnerabilities via `pip-audit` and `npm audit --omit=dev`, SHA-pinned all third-party GitHub Actions, added root `action.yml` with `branding:` and self-contained install, and added a 128×128 PNG VS Code extension icon.
+- **Validation**: Verified installed Wheel & SDist full browser E2E, 20/20 Playwright stability runs, real Electron VS Code `1.145.2` Host functional workflow, `86.67%` (`13/15`) negative-task abstention on held-out AI evaluation, `1,050`/`5,050`-file large-repository stress benchmarks, and genuine 60-minute live soak test.
+
 ## [1.0.0] - 2026-11-30
 
 ### Added & Hardened for Public Launch

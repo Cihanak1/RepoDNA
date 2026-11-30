@@ -1,19 +1,14 @@
-# LinkedIn Post Draft (EN — User Approval Required Before Publishing)
+# RepoDNA v1.0.1 — LinkedIn Launch Draft (EN) [NOT AUTO-PUBLISHED]
 
-I just released **RepoDNA v1.0.0** on GitHub — an open-source, local-first, zero-execution architecture and code intelligence workstation built through an AI-assisted engineering workflow.
+I am releasing **RepoDNA v1.0.1** (Security & Reliability Update) on GitHub Releases.
 
-RepoDNA helps developers and AI coding agents understand complex single-repository and multi-repository codebases without executing target code, build scripts, or tests, and without sending source code to external services.
+**RepoDNA** is a local-first repository architecture, deep code quality, multi-repository, and AI agent intelligence platform with zero execution of analyzed target repository code:
 
-Some of the most interesting engineering problems solved along the way:
-- **Cross-process SQLite WAL cache safety:** Separating transient operational errors from genuine database corruption with cross-process locking and deterministic cache fingerprints.
-- **9-language Tree-sitter AST intelligence:** Bounded complexity contributors, Winnowing Type-1/Type-2 clone detection, conservative unused-code candidates, static test mapping, and validated SARIF 2.1.0 export.
-- **Multi-repository & SSRF-safe OpenAPI 3.0/3.1 intelligence:** Verified on real interconnected open-source stacks — Pallets (`MarkupSafe` + `Jinja2` + `Flask`, 402 files) and Encode (`HTTPCore` + `HTTPX`, 205 files) — achieving `1.0000` precision/recall on cross-repository dependency resolution and bounded impact tracing.
-- **Developer ecosystem:** 47 read-only MCP tools, a production React Workstation UI bundled directly inside the Python wheel, a VS Code extension verified inside a real Electron Extension Host, a fork-safe Composite GitHub Action, and a hardened non-root Docker image.
+- **9-Language Tree-sitter Static Analysis:** Dependency graphs, cycle detection, complexity contributors, structural clone detection, and SARIF 2.1.0 export across Python, TypeScript, JavaScript, Go, Rust, C#, Java, C, and C++.
+- **47 Read-Only MCP Tools for AI Agents:** Task-conditioned context packing (using an estimated local tokenizer; `91.67%` File Recall@5 and `86.67%` negative-task abstention on our v1.0.1 held-out set), progressive expansion, and read-only preflight/postflight checks.
+- **Multi-Repository Federation (`repodna-workspace.yml`):** Validated on pinned Pallets (`402` files, `N=2` declared package edges) and Encode (`205` files, `N=1` edge) OSS stacks with warm cache reuse.
+- **v1.0.1 Security & Supply-Chain Hardening:** Closed all `15` findings from an independent security audit — fail-closed workspace & MCP `allowed_roots` containment, contract/history sensitive-file guards, unified secret redaction, per-launch local API session authentication (`HttpOnly; SameSite=Strict`), VS Code HMAC-SHA256 handshake verification, alias-disabled bounded YAML, structural ReDoS protection, SHA-pinned GitHub Actions, `0` CVEs (`pip-audit` + `npm audit`), and a transitive CycloneDX 1.5 SBOM (`68` components).
 
-We kept strict engineering honesty throughout: static analysis does not replace runtime tests, estimated context tokens are not LLM billing tokens, and no external agent A/B study is claimed where unavailable.
+**Honest Boundaries:** Static analysis is not runtime test coverage or proven vulnerability scanning; no external LLM agent A/B study is claimed; external registries (PyPI `repodna-engine`, VS Code Marketplace, GHCR) are not yet published — verified wheels, sdists, VSIX, SBOM, and SHA-256 checksums are available on GitHub Releases.
 
-Check it out or try the reproducible demo workspace:
-GitHub: https://github.com/Cihanak1/RepoDNA
-v1.0.0 Release (Wheel, SDist, VSIX, CycloneDX SBOM & SHA256SUMS): https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.0
-
-#SoftwareEngineering #OpenSource #StaticAnalysis #DeveloperTools #MCP #SoftwareArchitecture
+Repository & Release: https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.1

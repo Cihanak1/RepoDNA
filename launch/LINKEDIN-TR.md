@@ -1,19 +1,14 @@
-# LinkedIn Gönderisi Taslağı (TR — Yayınlamadan Önce Kullanıcı Onayı Gereklidir)
+# RepoDNA v1.0.1 — LinkedIn Duyuru Taslağı (TR) [OTOMATİK PAYLAŞILMADI]
 
-Uzun süredir yapay zekâ destekli geliştirme süreciyle inşa ettiğim açık kaynak projem **RepoDNA v1.0.0**'ı GitHub üzerinde yayınladım.
+Açık kaynak olarak geliştirdiğim **RepoDNA v1.0.1** (Güvenlik & Güvenilirlik Güncellemesi) GitHub Releases üzerinde yayında.
 
-Amacım basit ama pratikte zor bir problemi çözmekti: Geliştiricilerin ve AI coding agent'ların büyük kod tabanlarının mimarisini, kod kalitesini ve çoklu depo (multi-repository) bağımlılıklarını **hedef kodu hiç çalıştırmadan, tamamen yerel (local-first) ve kanıta dayalı** şekilde anlayabilmesi.
+**RepoDNA**, analiz edilen hedef kod tabanının hiçbir satırını çalıştırmadan çalışan, yerel öncelikli (local-first) bir mimari analiz, derin kod kalitesi, çoklu depo (multi-repository) ve AI ajan bağlam (MCP) platformudur:
 
-Bu süreçte beni en çok zorlayan gerçek mühendislik problemleri ve çözümler:
-- **SQLite cross-process önbellek güvenliği:** Birden fazla süreç aynı WAL veritabanına erişirken operational hataları gerçek bozulmadan (corruption) ayırmak ve güvenli kilit protokolü kurmak.
-- **9 dilli Tree-sitter AST analizi:** Python, TypeScript, JavaScript, Go, Rust, C#, Java, C ve C++ için sınırlandırılmış derinlikle karmaşıklık, kopya kod (Winnowing), muhafazakâr kullanılmayan kod adayları ve statik test ilişkileri.
-- **Çoklu depo ve OpenAPI uyumluluk analizi:** Gerçek açık kaynak Pallets (`MarkupSafe` + `Jinja2` + `Flask`, 402 dosya) ve Encode (`HTTPCore` + `HTTPX`, 205 dosya) depolarında `1.0000` precision/recall ile çapraz bağımlılık ve etki yayılımı doğrulaması; remote `$ref` SSRF koruması.
-- **Geliştirici ekosistemi:** 47 salt-okunur MCP aracı, yerel React Workstation UI'ı wheel içine paketlenmiş kurulum, gerçek Electron VS Code Extension Host üzerinde doğrulanmış VS Code eklentisi, Composite GitHub Action ve non-root Docker imajı.
+- **9 Dil Tree-sitter Statik Analiz:** Python, TypeScript, JavaScript, Go, Rust, C#, Java, C ve C++ üzerinde bağımlılık grafı, döngü tespiti, karmaşıklık odakları, klon tespiti ve SARIF 2.1.0 dışa aktarımı.
+- **AI Ajanlar İçin 47 Salt-Okunur MCP Aracı:** Göreve özel bağlam paketleme (tahmini yerel tokenizer ile; v1.0.1 held-out değerlendirmede `%91.67` File Recall@5 ve `%86.67` negatif görev abstention), artımlı bağlam genişletme ve salt-okunur preflight/postflight kontrolü.
+- **Çoklu Depo İstihbaratı (`repodna-workspace.yml`):** Pallets (`402` dosya, `N=2` beyan edilen paket kenarı) ve Encode (`205` dosya, `N=1` kenar) OSS depolarında doğrulanmış paket kenarları ve sıcak önbellek yeniden kullanımı.
+- **v1.0.1 Güvenlik & Tedarik Zinciri Sertleştirmesi:** Bağımsız kod denetiminde tespit edilen `15` güvenlik bulgusu kapatıldı — workspace `allowed_roots` izolasyonu, symlink/hassas dosya korumaları, merkezi secret redaction, başlatma başına yerel API oturum doğrulaması (`HttpOnly; SameSite=Strict`), VS Code HMAC-SHA256 handshake doğrulaması, alias-kapalı sınırlı YAML, yapısal ReDoS koruması, SHA-pinned GitHub Actions, `0` CVE (`pip-audit` + `npm audit`) ve geçişli CycloneDX 1.5 SBOM (`68` bileşen).
 
-Her aşamada dürüstlük ilkesine sadık kaldık: Statik analiz çalışma zamanı testlerinin yerini almaz, tahmini bağlam token'ları gerçek LLM faturalandırma token'ı değildir ve harici bir ajan A/B üretkenlik çalışması yapılmadı.
+**Şeffaf Sınırlar:** Statik analiz, derleyici veya çalışma zamanı test kapsamının yerini almaz; harici AI ajan A/B çalışması yürütülmemiştir; harici kayıtlar (PyPI `repodna-engine`, VS Code Marketplace, GHCR) henüz yayınlanmamış olup doğrulanmış kurulum dosyaları GitHub Releases üzerinde SHA-256 özetleriyle sunulmaktadır.
 
-İncelemek, denemek veya geri bildirim vermek isterseniz:
-GitHub: https://github.com/Cihanak1/RepoDNA
-v1.0.0 Release (Wheel, SDist, VSIX, CycloneDX SBOM & SHA256SUMS): https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.0
-
-#SoftwareEngineering #OpenSource #StaticAnalysis #DeveloperTools #MCP #Architecture
+Repository & Release: https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.1
