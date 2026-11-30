@@ -2633,3 +2633,58 @@ def workspace_freshness_endpoint(workspace_id: str) -> dict[str, Any]:
         "workspace_snapshot_id": res.snapshot.workspace_snapshot_id,
         "consistency_status": status.value,
     }
+
+
+# ---------------------------------------------------------------------------
+# Bundled Production Workstation UI Serving (v0.14.0)
+# ---------------------------------------------------------------------------
+
+
+def _resolve_webui_dir() -> Path | None:
+    """Locates the compiled production Workstation UI directory.
+
+    Checks the wheel-bundled `repodna/webui` directory first, then falls back
+    to a local checkout's `frontend/dist` directory.
+    """
+    candidates = [
+        Path(__file__).resolve().parent.parent / "webui",
+        Path(__file__).resolve().parents[3] / "frontend" / "dist",
+    ]
+    for cand in candidates:
+        if (cand / "index.html").is_file():
+            return cand
+    return None
+
+
+@app.get("/", include_in_schema=False)
+def serve_workstation_index() -> Any:
+    """Serves the bundled production React Workstation UI at `/`."""
+    from fastapi.responses import FileResponse
+
+    webui_dir = _resolve_webui_dir()
+    if webui_dir is None:
+        return {
+            "service": "repodna-backend",
+            "status": "ok",
+            "message": "Production WebUI bundle not built. Run 'npm run build' in frontend/ or install an official release wheel.",
+        }
+    return FileResponse(webui_dir / "index.html", media_type="text/html; charset=utf-8")
+
+
+@app.get("/assets/{asset_path:path}", include_in_schema=False)
+def serve_workstation_asset(asset_path: str) -> Any:
+    """Serves static JS/CSS assets from the bundled WebUI directory with strict path containment."""
+    from fastapi.responses import FileResponse
+
+    webui_dir = _resolve_webui_dir()
+    if webui_dir is None:
+        raise HTTPException(status_code=404, detail="WebUI assets not available.")
+    assets_root = (webui_dir / "assets").resolve()
+    target = (assets_root / asset_path).resolve()
+    try:
+        target.relative_to(assets_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid asset path.") from exc
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Asset not found.")
+    return FileResponse(target)

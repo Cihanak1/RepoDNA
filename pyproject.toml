@@ -77,6 +77,7 @@ include = ["repodna*"]
 
 [tool.setuptools.package-data]
 "repodna.skills.repodna" = ["*.md", "**/*.md"]
+"repodna.webui" = ["index.html", "assets/*", "**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]
