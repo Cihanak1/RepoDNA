@@ -16,8 +16,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from repodna.workspace.identity import normalize_canonical_path
 from repodna.workspace.models import (
     MAX_OPENAPI_BYTES,

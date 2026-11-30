@@ -11,8 +11,6 @@ import hashlib
 import re
 from pathlib import Path
 
-import yaml
-
 from repodna.workspace.models import ContractDefinition, EndpointIdentity, ServiceIdentity
 
 _FASTAPI_ROUTE_RE = re.compile(
@@ -181,7 +179,13 @@ def discover_repository_services(
         cpath = repo_root / compose_name
         if cpath.exists() and cpath.is_file() and cpath.stat().st_size <= 262_144:
             try:
-                cdata = yaml.safe_load(cpath.read_text(encoding="utf-8", errors="replace"))
+                from repodna.security.safe_yaml import safe_load_bounded_yaml
+
+                cdata = safe_load_bounded_yaml(
+                    cpath.read_text(encoding="utf-8", errors="replace"),
+                    max_bytes=262_144,
+                    max_aliases=0,
+                )
                 if isinstance(cdata, dict) and isinstance(cdata.get("services"), dict):
                     for sname in cdata["services"]:
                         config_refs.append(f"{compose_name}:service:{sname}")

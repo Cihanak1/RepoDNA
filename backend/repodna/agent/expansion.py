@@ -147,11 +147,14 @@ class ProgressiveContextExpander:
             snippet = ""
             if self.repo_root is not None:
                 try:
-                    raw_text = safe_read_evidence_file(self.repo_root, norm_path)
-                    raw_snip, _ = extract_evidence_snippet(raw_text, 1, req.max_lines, max_lines=req.max_lines)
-                    snippet, sec_c, inj_s = sanitize_untrusted_text(raw_snip)
-                    redacted_count += sec_c
-                    injection_signals.extend(inj_s)
+                    raw_text, _, file_exists = safe_read_evidence_file(self.repo_root, norm_path)
+                    if not file_exists:
+                        snippet = "[File unreadable on disk]"
+                    else:
+                        raw_snip, _ = extract_evidence_snippet(raw_text, 1, req.max_lines, max_lines=req.max_lines)
+                        snippet, sec_c, inj_s = sanitize_untrusted_text(raw_snip)
+                        redacted_count += sec_c
+                        injection_signals.extend(inj_s)
                 except SecurityValidationError as exc:
                     return self._error_response(req, "scope_violation", exc.message)
                 except OSError:
@@ -192,12 +195,13 @@ class ProgressiveContextExpander:
             snippet = ""
             if self.repo_root is not None:
                 try:
-                    raw_text = safe_read_evidence_file(self.repo_root, sym.file_path)
-                    span_end = min(sym.line_end, sym.line_start + req.max_lines - 1)
-                    raw_snip, _ = extract_evidence_snippet(raw_text, sym.line_start, span_end, max_lines=req.max_lines)
-                    snippet, sec_c, inj_s = sanitize_untrusted_text(raw_snip)
-                    redacted_count += sec_c
-                    injection_signals.extend(inj_s)
+                    raw_text, _, file_exists = safe_read_evidence_file(self.repo_root, sym.file_path)
+                    if file_exists:
+                        span_end = min(sym.line_end, sym.line_start + req.max_lines - 1)
+                        raw_snip, _ = extract_evidence_snippet(raw_text, sym.line_start, span_end, max_lines=req.max_lines)
+                        snippet, sec_c, inj_s = sanitize_untrusted_text(raw_snip)
+                        redacted_count += sec_c
+                        injection_signals.extend(inj_s)
                 except SecurityValidationError as exc:
                     return self._error_response(req, "scope_violation", exc.message)
                 except OSError:
@@ -240,11 +244,15 @@ class ProgressiveContextExpander:
             staleness_reason = ev.staleness_reason.value
             if self.repo_root is not None:
                 try:
-                    disk_text = safe_read_evidence_file(self.repo_root, ev.file_path)
-                    self.indexer.ledger.check_staleness(ev.file_path, disk_text, self.indexer.revision)
-                    staleness_reason = ev.staleness_reason.value
-                    if ev.is_stale:
-                        status_val = EvidenceValidationStatus.STALE
+                    disk_text, _, file_exists = safe_read_evidence_file(self.repo_root, ev.file_path)
+                    if not file_exists:
+                        status_val = EvidenceValidationStatus.UNAVAILABLE
+                        staleness_reason = "FILE_DELETED"
+                    else:
+                        self.indexer.ledger.check_staleness(ev.file_path, disk_text, self.indexer.revision)
+                        staleness_reason = ev.staleness_reason.value
+                        if ev.is_stale:
+                            status_val = EvidenceValidationStatus.STALE
                 except SecurityValidationError as exc:
                     return self._error_response(req, "scope_violation", exc.message)
                 except OSError:

@@ -596,7 +596,14 @@ class RepoDNAMCPServer:
         from repodna.security.validators import safe_read_evidence_file
 
         rel_contract = c_file.resolve().relative_to(resolved.resolve()).as_posix()
-        content = safe_read_evidence_file(resolved, rel_contract, max_file_bytes=MAX_CONTRACT_SIZE_BYTES)
+        content, _, file_exists = safe_read_evidence_file(resolved, rel_contract, max_file_bytes=MAX_CONTRACT_SIZE_BYTES)
+        if not file_exists:
+            return json.dumps(
+                {
+                    "has_contract": False,
+                    "message": "No .repodna/architecture.yml found in repository.",
+                }
+            )
         if format.lower() == "json":
             contract = load_contract_file(c_file, repo_root=resolved)
             return contract.model_dump_json(indent=2)

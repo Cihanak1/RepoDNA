@@ -6,8 +6,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from repodna.contract.models import ArchitectureContract
 from repodna.security.validators import SecurityValidationError, is_safe_subpath
 
@@ -91,7 +89,9 @@ def load_contract_file(path: Path | str, *, repo_root: Path | str | None = None)
                 f"Architecture contract '{raw_path}' escapes repository root '{root_res}'.",
             )
         rel = raw_path.resolve().relative_to(root_res).as_posix()
-        content = safe_read_evidence_file(root_res, rel, max_file_bytes=MAX_CONTRACT_SIZE_BYTES)
+        content, _, file_exists = safe_read_evidence_file(root_res, rel, max_file_bytes=MAX_CONTRACT_SIZE_BYTES)
+        if not file_exists:
+            raise FileNotFoundError(f"Architecture contract file not found: {raw_path}")
         return load_contract_from_yaml(content)
 
     file_path = raw_path.resolve()

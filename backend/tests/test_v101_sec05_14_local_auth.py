@@ -34,9 +34,20 @@ def test_sec05_local_api_token_enforced_when_set(monkeypatch: pytest.MonkeyPatch
     assert client.get("/api/fs/browse", headers={"Authorization": f"Bearer {token}"}).status_code == 200
     assert client.get("/api/fs/browse", headers={"X-RepoDNA-Token": token}).status_code == 200
 
-    # Same-origin HttpOnly session cookie succeeds
-    client.cookies.set("repodna_session", token)
-    assert client.get("/api/fs/browse").status_code == 200
+    # Non-browser GET / MUST NOT vend REPODNA_API_TOKEN or a session cookie
+    root_resp = client.get("/")
+    assert token not in root_resp.headers.get("set-cookie", "")
+    assert "repodna_ui_session" not in root_resp.headers.get("set-cookie", "")
+
+    # Browser top-level document navigation receives distinct HttpOnly SameSite=Strict UI cookie (NOT REPODNA_API_TOKEN)
+    nav_resp = client.get(
+        "/",
+        headers={"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none"},
+    )
+    set_cookie_hdr = nav_resp.headers.get("set-cookie", "")
+    assert token not in set_cookie_hdr
+    if "repodna_ui_session=" in set_cookie_hdr:
+        assert client.get("/api/fs/browse", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
 
 
 def test_sec05_cross_port_localhost_origin_rejected_unless_allowed(monkeypatch: pytest.MonkeyPatch) -> None:

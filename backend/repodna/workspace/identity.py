@@ -156,7 +156,7 @@ def build_workspace_snapshot(
 def compute_repo_snapshot_id(repo_path: Path, commit_sha: str | None, is_dirty: bool) -> str:
     """Computes a content-verified snapshot ID for dirty Git or non-Git repositories (COR-02)."""
     hasher = hashlib.sha256()
-    hasher.update(f"{commit_sha or 'nogit'}|{int(is_dirty)}|".encode("utf-8"))
+    hasher.update(f"{commit_sha or 'nogit'}|{int(is_dirty)}|".encode())
     ignored = {".git", "node_modules", ".venv", "venv", "dist", "build", "__pycache__"}
     files_hashed = 0
     for root, dirs, files in os.walk(repo_path):
@@ -171,7 +171,7 @@ def compute_repo_snapshot_id(repo_path: Path, commit_sha: str | None, is_dirty: 
                     continue
                 rel = fpath.relative_to(repo_path).as_posix()
                 digest = hashlib.blake2b(fpath.read_bytes(), digest_size=12).hexdigest()
-                hasher.update(f"{rel}:{digest}\n".encode("utf-8"))
+                hasher.update(f"{rel}:{digest}\n".encode())
                 files_hashed += 1
                 if files_hashed >= 2000:
                     break

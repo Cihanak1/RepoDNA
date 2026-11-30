@@ -121,7 +121,8 @@ from repodna.security.validators import (
 logger = logging.getLogger("repodna.api")
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
-_SESSION_COOKIE_NAME = "repodna_session"
+_SESSION_COOKIE_NAME = "repodna_ui_session"
+_BROWSER_UI_SESSION_SECRET: str = __import__("secrets").token_urlsafe(32)
 _PUBLIC_PATHS = frozenset({"/", "/api/health", "/api/ecosystem/handshake", "/favicon.ico"})
 
 
@@ -272,15 +273,27 @@ async def loopback_security_middleware(request: Request, call_next: Any) -> Resp
         or request.method == "OPTIONS"
     )
     if active_token and not is_public and path.startswith("/api/"):
+        authed = False
         provided: str | None = None
         auth_hdr = request.headers.get("authorization", "")
         if auth_hdr.lower().startswith("bearer "):
             provided = auth_hdr[7:].strip()
         if not provided:
             provided = request.headers.get("x-repodna-token", "").strip() or None
-        if not provided:
-            provided = request.cookies.get(_SESSION_COOKIE_NAME)
-        if not provided or not hmac.compare_digest(provided, active_token):
+        if provided and hmac.compare_digest(provided, active_token):
+            authed = True
+        if not authed:
+            cookie_val = request.cookies.get(_SESSION_COOKIE_NAME)
+            sec_fetch_site = request.headers.get("sec-fetch-site", "").lower()
+            # Browser UI session cookie is distinct from REPODNA_API_TOKEN (never exposes Bearer/HMAC key)
+            # and is accepted only for same-origin browser requests (never cross-site).
+            if (
+                cookie_val
+                and hmac.compare_digest(cookie_val, _BROWSER_UI_SESSION_SECRET)
+                and sec_fetch_site in ("same-origin", "")
+            ):
+                authed = True
+        if not authed:
             return JSONResponse(
                 status_code=401,
                 content={
@@ -2839,8 +2852,13 @@ def _resolve_webui_dir() -> Path | None:
 
 
 @app.get("/", include_in_schema=False)
-def serve_workstation_index() -> Any:
-    """Serves the bundled production React Workstation UI at `/` with HttpOnly SameSite=Strict session bootstrap."""
+def serve_workstation_index(request: Request) -> Any:
+    """Serves the bundled production React Workstation UI at `/`.
+
+    Issues a distinct, per-process HttpOnly SameSite=Strict browser UI session cookie ONLY on
+    direct top-level browser document navigations (`Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`,
+    `Sec-Fetch-Site: none|same-origin`). Never vends `REPODNA_API_TOKEN` in cookies or responses.
+    """
     from fastapi.responses import FileResponse
 
     webui_dir = _resolve_webui_dir()
@@ -2853,13 +2871,17 @@ def serve_workstation_index() -> Any:
     resp = FileResponse(webui_dir / "index.html", media_type="text/html; charset=utf-8")
     active_token = _get_active_api_token()
     if active_token:
-        resp.set_cookie(
-            key=_SESSION_COOKIE_NAME,
-            value=active_token,
-            httponly=True,
-            samesite="strict",
-            path="/",
-        )
+        fetch_dest = request.headers.get("sec-fetch-dest", "").lower()
+        fetch_mode = request.headers.get("sec-fetch-mode", "").lower()
+        fetch_site = request.headers.get("sec-fetch-site", "").lower()
+        if fetch_dest == "document" and fetch_mode == "navigate" and fetch_site in ("none", "same-origin"):
+            resp.set_cookie(
+                key=_SESSION_COOKIE_NAME,
+                value=_BROWSER_UI_SESSION_SECRET,
+                httponly=True,
+                samesite="strict",
+                path="/",
+            )
     return resp
 
 

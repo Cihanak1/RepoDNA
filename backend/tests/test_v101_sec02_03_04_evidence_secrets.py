@@ -7,12 +7,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from repodna.agent.expansion import ProgressiveContextExpander
 from repodna.agent.models import ContextExpansionRequest, ExpansionTargetType
-from repodna.api.app import app
-from repodna.brain.evidence import extract_evidence_snippet
 from repodna.brain.indexer import SymbolIndexer
 from repodna.context.builder import AgentContextBuilder
 from repodna.contract.loader import MAX_CONTRACT_SIZE_BYTES, find_contract_file, load_contract_file
@@ -54,6 +51,23 @@ def _init_git_repo(repo: Path) -> str:
 def test_sec02_contract_rejects_oversized_binary_and_symlink(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     (repo / ".repodna").mkdir(parents=True)
+
+    # Valid contract happy-path succeeds via load_contract_file(repo_root=...) & MCP repodna_get_contract
+    valid_contract = repo / ".repodna" / "architecture.yml"
+    valid_contract.write_text("version: 1\nrules: []\n", encoding="utf-8")
+    loaded = load_contract_file(valid_contract, repo_root=repo)
+    assert loaded.version == 1
+    server = RepoDNAMCPServer(allowed_roots=[repo])
+    ok_yaml = server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "repodna_get_contract", "arguments": {"target": ".", "format": "yaml"}},
+        }
+    )
+    assert ok_yaml is not None and not ok_yaml["result"].get("isError")
+    assert "version:" in ok_yaml["result"]["content"][0]["text"]
 
     # Oversized contract rejected in MCP tool_get_contract(format="yaml")
     big_contract = repo / ".repodna" / "architecture.yml"
@@ -211,11 +225,17 @@ def test_sec11_progressive_expander_rejects_oversized_and_binary_files(tmp_path:
     indexer = SymbolIndexer(repo, analysis=analysis)
     indexer.index_all()
 
-    # Overwrite ok.py on disk to exceed DEFAULT_MAX_EVIDENCE_BYTES
-    normal.write_text("# " + ("A" * (DEFAULT_MAX_EVIDENCE_BYTES + 2048)) + "\n", encoding="utf-8")
     expander = ProgressiveContextExpander(
         analysis=analysis, indexer=indexer, repo_id="repo_exp", snapshot_id="snap_exp", repo_root=repo
     )
+    # Valid FILE expansion happy-path succeeds (proves 3-tuple unpacking works)
+    res_ok = expander.expand(
+        ContextExpansionRequest(target_type=ExpansionTargetType.FILE, target_id="src/ok.py", token_budget=512)
+    )
+    assert res_ok.status == "ok", f"Valid FILE expansion failed: {res_ok}"
+
+    # Overwrite ok.py on disk to exceed DEFAULT_MAX_EVIDENCE_BYTES
+    normal.write_text("# " + ("A" * (DEFAULT_MAX_EVIDENCE_BYTES + 2048)) + "\n", encoding="utf-8")
     res_big = expander.expand(
         ContextExpansionRequest(target_type=ExpansionTargetType.FILE, target_id="src/ok.py", token_budget=512)
     )

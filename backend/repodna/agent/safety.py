@@ -12,7 +12,6 @@ import hashlib
 import re
 
 from repodna.agent.models import TrustBoundaryMetadata
-from repodna.security.validators import _SECRET_PATTERNS
 
 # Extended secret patterns for agent outputs (always redacted before serialization)
 _EXTRA_SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [

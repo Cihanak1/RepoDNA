@@ -1732,7 +1732,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "start":
+        import os
         import secrets
+
         import uvicorn
 
         if not os.environ.get("REPODNA_API_TOKEN") and os.environ.get("REPODNA_DISABLE_AUTH") != "1":

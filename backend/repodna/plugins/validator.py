@@ -8,8 +8,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from repodna.plugins.models import (
     MAX_MANIFEST_BYTES,
     MAX_REGEX_LEN,

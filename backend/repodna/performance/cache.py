@@ -1223,6 +1223,7 @@ class PersistentPerformanceCache:
                     """
                 )
                 conn.execute("COMMIT;")
+            self._enforce_quota_if_needed()
             return True
         except Exception as exc:
             self._handle_db_error(exc)
@@ -1385,6 +1386,19 @@ class PersistentPerformanceCache:
                                 freed_logical += int(sz)
                                 evicted += 1
 
+                        # 4. Evict oldest quality reports if still over quota
+                        if freed_logical < excess_to_free or logical_bytes > target_logical:
+                            q_rows = conn.execute(
+                                "SELECT quality_key, size_bytes FROM quality_reports ORDER BY last_accessed ASC;"
+                            ).fetchall()
+                            for qkey, sz in q_rows:
+                                if freed_logical >= excess_to_free and logical_bytes <= target_logical:
+                                    break
+                                conn.execute("DELETE FROM quality_reports WHERE quality_key = ?;", (qkey,))
+                                logical_bytes = max(0, logical_bytes - int(sz))
+                                freed_logical += int(sz)
+                                evicted += 1
+
                         conn.execute("COMMIT;")
 
                     # Step 3: Reclaim freed pages and truncate WAL (controlled compaction only if still over quota)
@@ -1426,12 +1440,14 @@ class PersistentPerformanceCache:
                 fa_count = int(conn.execute("SELECT COUNT(*) FROM file_artifacts;").fetchone()[0])
                 rs_count = int(conn.execute("SELECT COUNT(*) FROM repo_snapshots;").fetchone()[0])
                 ba_count = int(conn.execute("SELECT COUNT(*) FROM brain_artifacts;").fetchone()[0])
+                self._ensure_quality_table(conn)
                 logical_row = conn.execute(
                     """
                     SELECT
                         COALESCE((SELECT SUM(size_bytes) FROM file_artifacts), 0) +
                         COALESCE((SELECT SUM(size_bytes) FROM repo_snapshots), 0) +
-                        COALESCE((SELECT SUM(size_bytes) FROM brain_artifacts), 0);
+                        COALESCE((SELECT SUM(size_bytes) FROM brain_artifacts), 0) +
+                        COALESCE((SELECT SUM(size_bytes) FROM quality_reports), 0);
                     """
                 ).fetchone()
                 logical_bytes = int(logical_row[0]) if logical_row and logical_row[0] else 0
