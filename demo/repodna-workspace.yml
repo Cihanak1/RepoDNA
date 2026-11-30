@@ -1,0 +1,17 @@
+schema_version: "1.0"
+workspace_id: ws_repodna_demo
+name: RepoDNA v1.0.0 Reproducible Demo
+repositories:
+  - alias: auth-api
+    path: ./auth-api
+    role: service
+    contracts:
+      - openapi.yaml
+  - alias: web-client
+    path: ./web-client
+    role: frontend
+policies:
+  - rule_id: NO_CIRCULAR_REPOS
+    kind: no_circular_repo_dependencies
+    severity: critical
+    title: Prevent circular dependencies between demo services
