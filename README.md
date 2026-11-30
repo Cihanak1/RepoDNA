@@ -1,12 +1,25 @@
 # RepoDNA — Developer Repository Intelligence Platform
 
 [![CI](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml/badge.svg)](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.11.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
+[![Release](https://img.shields.io/badge/release-v0.12.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-**RepoDNA** is an evidence-based, local-first AI Agent Intelligence, deep code quality, and live architecture platform for local source directories and public GitHub repositories.
+**RepoDNA** is an evidence-based, local-first AI Agent Intelligence, deep code quality, live architecture, and developer ecosystem platform for local source directories and public GitHub repositories.
+
+---
+
+## Developer Ecosystem (v0.12.0 Release)
+
+RepoDNA v0.12.0 integrates RepoDNA's deterministic, zero-execution architecture, quality, and AI agent intelligence directly into developers' daily tools and CI/CD workflows:
+
+- **Shared Ecosystem Protocol (`1.0`) & Expanded `repodna doctor` (`repodna.ecosystem`)**: Adds `GET /api/ecosystem/handshake`, `GET /api/ecosystem/doctor`, standardized `CLIExitCode` (`0`–`4`), and `repodna doctor --format json` while preserving all **42** read-only MCP tools.
+- **Zero-Execution Declarative Plugin SDK (`repodna.plugins`, `sdk/`, `examples/plugins/`)**: Pure YAML/JSON rule packs (Schema `1.0`) with 8 declarative rule kinds, ReDoS regex guard, executable-key rejection, repo-boundary containment, bounded evaluation (`5000 ms` / `200 findings/rule`), deterministic SHA-256 cache fingerprinting, `repodna plugin validate|inspect|list|test|schema` CLI, and 4 validated official example packs (**0.925 ms** median evaluation overhead on RepoDNA's 388 files).
+- **VS Code Extension (`extensions/vscode/`)**: Native extension (`repodna-dev.repodna-vscode`) with `untrustedWorkspaces.supported = "limited"`, loopback-only backend URL validation, 6 Activity Bar TreeViews, 12 commands, UTF-16 Unicode diagnostics, CSP-nonce-hardened Architecture Webview, Vitest security test suite, and installable `repodna-0.12.0.vsix` verified in a clean VS Code profile.
+- **Hardened Composite GitHub Action & Reusable Templates (`integrations/github-action/`, `examples/workflows/`)**: Zero-shell-interpolation Python runner, strict Git ref validation, randomized `GITHUB_OUTPUT` delimiters, honest shallow-clone `INCONCLUSIVE` reporting, validated SARIF 2.1.0 export, and 4 fork-safe workflow templates.
+- **Hardened Multi-Stage Non-Root Docker Distribution (`docker/`)**: Multi-stage Node 22 + Python 3.12 container running strictly as non-root `10001:10001` with `read_only: true`, `/workspace:ro`, `cap_drop: ALL`, `127.0.0.1:8000:8000` loopback binding, and live CI runtime verification.
+- **Honest Distribution Disclosure** ([`docs/ecosystem/RELEASE-GATE.md`](./docs/ecosystem/RELEASE-GATE.md)): Python wheel/sdist and VSIX are published on GitHub Releases with `SHA256SUMS.txt`. PyPI (`repodna` occupied by unrelated project `github.com/repodna/repodna`), VS Code Marketplace, Open VSX, GitHub Marketplace, and GHCR remain honestly marked `NOT PUBLISHED`; release-gated OIDC Trusted Publishing and GHCR workflows are provided in `.github/workflows/publish-release.yml`.
 
 ---
 
