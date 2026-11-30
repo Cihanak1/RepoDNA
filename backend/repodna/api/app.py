@@ -22,7 +22,7 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from repodna import __version__
 from repodna.advisor.engine import RefactoringAdvisorEngine
@@ -2545,3 +2545,91 @@ def ecosystem_doctor_endpoint(
 ) -> dict[str, Any]:
     """Read-only, secret-free ecosystem diagnostics endpoint."""
     return run_ecosystem_doctor(check_docker=check_docker).model_dump(mode="json")
+
+
+# ---------------------------------------------------------------------------
+# v0.13.0 Multi-Repository Workspace Intelligence Endpoints
+# ---------------------------------------------------------------------------
+
+_WORKSPACE_RESULTS: dict[str, Any] = {}
+
+
+class WorkspaceAnalyzeRequest(BaseModel):
+    manifest_path: str
+    use_incremental_cache: bool = True
+
+
+class WorkspaceImpactRequest(BaseModel):
+    manifest_path: str
+    changed_alias: str
+    changed_targets: list[str] = Field(default_factory=list)
+
+
+class WorkspaceContextRequest(BaseModel):
+    manifest_path: str
+    task: str
+    token_budget: int = Field(default=2048, ge=256, le=32768)
+
+
+@app.post("/api/workspaces/analyze")
+def workspace_analyze_endpoint(req: WorkspaceAnalyzeRequest) -> dict[str, Any]:
+    """Runs bounded federated multi-repository analysis from an explicit repodna-workspace.yml."""
+    from repodna.workspace.federation import get_workspace_orchestrator
+    from repodna.workspace.models import WorkspaceValidationError
+
+    try:
+        res = get_workspace_orchestrator().analyze_manifest_file(
+            req.manifest_path, use_incremental_cache=req.use_incremental_cache
+        )
+        _WORKSPACE_RESULTS[res.workspace_id] = res
+        return res.model_dump(mode="json")
+    except WorkspaceValidationError as exc:
+        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@app.post("/api/workspaces/impact")
+def workspace_impact_endpoint(req: WorkspaceImpactRequest) -> dict[str, Any]:
+    """Computes bounded cross-repository change impact for a changed repository alias."""
+    from repodna.workspace.federation import get_workspace_orchestrator
+    from repodna.workspace.impact import compute_workspace_impact
+    from repodna.workspace.models import WorkspaceValidationError
+
+    try:
+        res = get_workspace_orchestrator().analyze_manifest_file(req.manifest_path)
+        impact = compute_workspace_impact(
+            res, changed_alias=req.changed_alias, changed_targets=req.changed_targets
+        )
+        return impact.model_dump(mode="json")
+    except WorkspaceValidationError as exc:
+        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@app.post("/api/workspaces/context")
+def workspace_context_endpoint(req: WorkspaceContextRequest) -> dict[str, Any]:
+    """Compiles a global token-budgeted multi-repository AI context pack."""
+    from repodna.workspace.context import compile_workspace_context
+    from repodna.workspace.federation import get_workspace_orchestrator
+    from repodna.workspace.models import WorkspaceValidationError
+
+    try:
+        res = get_workspace_orchestrator().analyze_manifest_file(req.manifest_path)
+        pack = compile_workspace_context(res, task=req.task, token_budget=req.token_budget)
+        return pack.model_dump(mode="json")
+    except WorkspaceValidationError as exc:
+        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@app.get("/api/workspaces/{workspace_id}/freshness")
+def workspace_freshness_endpoint(workspace_id: str) -> dict[str, Any]:
+    """Read-only freshness check for a previously analyzed workspace snapshot vector."""
+    from repodna.workspace.identity import check_workspace_freshness
+
+    res = _WORKSPACE_RESULTS.get(workspace_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail=f"Workspace '{workspace_id}' not found in active session.")
+    status = check_workspace_freshness(res.snapshot)
+    return {
+        "workspace_id": workspace_id,
+        "workspace_snapshot_id": res.snapshot.workspace_snapshot_id,
+        "consistency_status": status.value,
+    }
