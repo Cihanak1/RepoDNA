@@ -4,6 +4,7 @@
   "description": "Local-first repository architecture and code intelligence.",
   "version": "1.0.0",
   "publisher": "repodna-dev",
+  "icon": "media/icon.png",
   "license": "MIT",
   "repository": {
     "type": "git",
