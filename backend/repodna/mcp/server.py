@@ -586,9 +586,13 @@ class RepoDNAMCPServer:
                     "message": "No .repodna/architecture.yml found in repository.",
                 }
             )
-        content = c_file.read_text(encoding="utf-8", errors="replace")
+        from repodna.contract.loader import MAX_CONTRACT_SIZE_BYTES
+        from repodna.security.validators import safe_read_evidence_file
+
+        rel_contract = c_file.resolve().relative_to(resolved.resolve()).as_posix()
+        content = safe_read_evidence_file(resolved, rel_contract, max_file_bytes=MAX_CONTRACT_SIZE_BYTES)
         if format.lower() == "json":
-            contract = load_contract_file(c_file)
+            contract = load_contract_file(c_file, repo_root=resolved)
             return contract.model_dump_json(indent=2)
         return content
 

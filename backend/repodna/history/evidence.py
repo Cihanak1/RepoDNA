@@ -14,7 +14,7 @@ from pathlib import Path
 from repodna.brain.evidence import extract_evidence_snippet, normalize_text_newlines
 from repodna.brain.models import StalenessReason
 from repodna.history.models import HistoricalEvidenceItem
-from repodna.security.validators import SecurityValidationError
+from repodna.security.validators import SecurityValidationError, is_sensitive_relative_path
 
 COMMIT_SHA_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
 SAFE_POSIX_PATH_PATTERN = re.compile(r"^[a-zA-Z0-9_\-./]+$")
@@ -58,6 +58,12 @@ class HistoricalEvidenceProvider:
         ):
             raise SecurityValidationError(
                 "INVALID_FILE_PATH", f"Invalid or unsafe historical file path: '{file_path}'"
+            )
+
+        if is_sensitive_relative_path(norm_path):
+            raise SecurityValidationError(
+                "SENSITIVE_FILE_BLOCKED",
+                f"Access to sensitive historical file '{norm_path}' is blocked by security policy.",
             )
 
         # 1. Query blob size via git cat-file -s
