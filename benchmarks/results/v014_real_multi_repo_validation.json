@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0",
+  "product_version": "0.13.0",
+  "generated_at": "2026-11-30T14:30:54.577904+00:00",
+  "benchmark_kind": "real_interconnected_open_source_repositories",
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "repositories": [
+    {
+      "alias": "markupsafe",
+      "repo_url": "https://github.com/pallets/markupsafe.git",
+      "pinned_tag": "3.0.2",
+      "immutable_sha": "28ace20b140d15c083e1cbc163ee6b7778ba098c"
+    },
+    {
+      "alias": "jinja",
+      "repo_url": "https://github.com/pallets/jinja.git",
+      "pinned_tag": "3.1.5",
+      "immutable_sha": "877f6e51be8e1765b06d911cfaa9033775f051d1"
+    },
+    {
+      "alias": "flask",
+      "repo_url": "https://github.com/pallets/flask.git",
+      "pinned_tag": "3.1.0",
+      "immutable_sha": "ab8149664182b662453a563161aa89013c806dc9"
+    }
+  ],
+  "metrics": {
+    "available_repos": 3,
+    "total_files_analyzed": 402,
+    "packages_extracted": 3,
+    "edges_discovered": 2,
+    "edge_pairs": [
+      [
+        "flask",
+        "jinja"
+      ],
+      [
+        "jinja",
+        "markupsafe"
+      ]
+    ],
+    "policy_verdict": "PASS",
+    "cold_analysis_ms": 3675.03,
+    "warm_analysis_ms": 957.19,
+    "warm_reused_repos": 3,
+    "impact_from_markupsafe_ms": 0.053,
+    "impact_direct_aliases": [
+      "jinja"
+    ],
+    "impact_transitive_aliases": [
+      "flask"
+    ],
+    "context_compile_ms": 0.217,
+    "context_used_tokens": 292,
+    "context_budget_compliant": true,
+    "ground_truth_expected_edges": [
+      [
+        "flask",
+        "jinja"
+      ],
+      [
+        "jinja",
+        "markupsafe"
+      ]
+    ],
+    "true_positives": 2,
+    "precision": 1.0,
+    "recall": 1.0
+  }
+}
