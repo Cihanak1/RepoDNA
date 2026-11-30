@@ -237,20 +237,22 @@ jobs:
         id: repodna_ci
         uses: ./integrations/github-action
         with:
-          repository: "."
-          profile: "advisory"
-          quality: "true"
-          architecture: "true"
-          rules_config: "examples/plugins/python-maintainability.yml"
-          output_path: "repodna-ci-reports"
-          cache: "false"
+          repository-path: "."
+          analysis-profile: "advisory"
+          quality-enabled: "true"
+          architecture-enabled: "true"
+          rules-config: "examples/plugins/python-maintainability.yml"
+          output-path: "repodna-ci-reports"
+          cache-enabled: "false"
 
       - name: Verify GitHub Action outputs and SARIF 2.1.0 artifact
         run: |
           echo "Verdict: ${{ steps.repodna_ci.outputs.verdict }}"
           echo "Completeness: ${{ steps.repodna_ci.outputs.completeness }}"
-          test -s "${{ steps.repodna_ci.outputs.report_path }}"
-          test -s "${{ steps.repodna_ci.outputs.sarif_path }}"
+          echo "Report: ${{ steps.repodna_ci.outputs.report-path }}"
+          echo "SARIF: ${{ steps.repodna_ci.outputs.sarif-path }}"
+          test -s "${{ steps.repodna_ci.outputs.report-path }}"
+          test -s "${{ steps.repodna_ci.outputs.sarif-path }}"
 
       - name: Build multi-stage non-root Docker image
         run: docker build -f docker/Dockerfile -t repodna:ci-test .
