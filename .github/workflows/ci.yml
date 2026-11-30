@@ -160,9 +160,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
-      - name: Run Performance, Live, Multilingual AST, Quality, Agent & Ecosystem Tests
+      - name: Run Performance, Live, Multilingual AST, Quality, Agent, Ecosystem & Multi-Repo Tests
         run: |
-          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_cache_concurrency_and_safety.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py backend/tests/test_live_unit.py backend/tests/test_live_integration_and_concurrency.py backend/tests/test_live_differential.py backend/tests/test_multilang_ast_and_capabilities.py backend/tests/test_quality_engines_and_security.py backend/tests/test_quality_differential_api_cli_mcp.py backend/tests/test_agent_unit_and_context.py backend/tests/test_agent_preflight_postflight_sessions.py backend/tests/test_agent_mcp_protocol_and_adversarial.py backend/tests/test_ecosystem_plugins_action_and_contracts.py -v
+          python -m pytest backend/tests/test_performance_cache.py backend/tests/test_cache_concurrency_and_safety.py backend/tests/test_incremental_and_parallel.py backend/tests/test_differential_equivalence.py backend/tests/test_performance_security.py backend/tests/test_performance_api_cli_mcp.py backend/tests/test_live_unit.py backend/tests/test_live_integration_and_concurrency.py backend/tests/test_live_differential.py backend/tests/test_multilang_ast_and_capabilities.py backend/tests/test_quality_engines_and_security.py backend/tests/test_quality_differential_api_cli_mcp.py backend/tests/test_agent_unit_and_context.py backend/tests/test_agent_preflight_postflight_sessions.py backend/tests/test_agent_mcp_protocol_and_adversarial.py backend/tests/test_ecosystem_plugins_action_and_contracts.py backend/tests/test_multi_repository_intelligence.py -v
 
       - name: Verify Performance, Live, Quality, Agent & Ecosystem CLI Commands
         run: |
