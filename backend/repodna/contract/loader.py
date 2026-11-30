@@ -59,7 +59,11 @@ def load_contract_from_yaml(content: str) -> ArchitectureContract:
         )
 
     try:
-        data: Any = yaml.safe_load(content)
+        from repodna.security.safe_yaml import safe_load_bounded_yaml
+
+        data: Any = safe_load_bounded_yaml(content, max_bytes=MAX_CONTRACT_SIZE_BYTES, max_aliases=0)
+    except SecurityValidationError:
+        raise
     except Exception as exc:
         raise ValueError(f"Failed to parse contract YAML: {exc}") from exc
 

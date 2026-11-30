@@ -159,7 +159,12 @@ def load_and_validate_workspace_manifest(
 
     raw_text = p.read_text(encoding="utf-8", errors="replace")
     try:
-        data = json.loads(raw_text) if p.suffix.lower() == ".json" else yaml.safe_load(raw_text)
+        if p.suffix.lower() == ".json":
+            data = json.loads(raw_text)
+        else:
+            from repodna.security.safe_yaml import safe_load_bounded_yaml
+
+            data = safe_load_bounded_yaml(raw_text, max_bytes=MAX_MANIFEST_BYTES, max_aliases=0)
     except Exception as exc:
         raise WorkspaceValidationError("PARSE_ERROR", f"Failed to parse workspace manifest: {exc}") from exc
 
