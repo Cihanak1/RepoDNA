@@ -503,9 +503,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
 
     # 6. doctor
-    sub.add_parser(
+    doc_p = sub.add_parser(
         "doctor", help="Run comprehensive diagnostic of environment, parsers, and agent tools."
     )
+    doc_p.add_argument("--format", choices=["table", "json"], default="table")
+    doc_p.add_argument("--check-docker", action="store_true", default=False)
 
     # 7. contract
     contract_p = sub.add_parser(
@@ -1181,6 +1183,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "doctor":
+        if getattr(args, "format", "table") == "json" or getattr(args, "check_docker", False):
+            from repodna.ecosystem.doctor import run_ecosystem_doctor
+
+            doc_rep = run_ecosystem_doctor(check_docker=bool(getattr(args, "check_docker", False)))
+            if getattr(args, "format", "table") == "json":
+                print(doc_rep.model_dump_json(indent=2))
+            else:
+                print(
+                    f"RepoDNA Ecosystem Doctor — v{doc_rep.product_version} "
+                    f"(protocol v{doc_rep.protocol_version}, status={doc_rep.overall_status.upper()})"
+                )
+                for chk in doc_rep.checks:
+                    print(f"  [{chk.status.upper():11s}] {chk.name}: {chk.detail}")
+                    if chk.remediation:
+                        print(f"                -> {chk.remediation}")
+            return 0 if doc_rep.overall_status != "unhealthy" else 1
         return run_doctor()
 
     if args.command == "contract":
