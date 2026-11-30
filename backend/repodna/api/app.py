@@ -2274,9 +2274,10 @@ _QUALITY_REPORTS_BY_ID: dict[str, QualityReport] = {}
 
 def _get_or_compute_quality_report(analysis_id: str, *, use_cache: bool = True) -> tuple[QualityReport, SymbolIndexer, AnalysisResult]:
     indexer, res = _get_or_create_indexer_for_analysis(analysis_id)
+    cache_key = f"{analysis_id}:{indexer.revision}"
     if use_cache:
         with _LOCK:
-            cached = _QUALITY_REPORTS_BY_ID.get(analysis_id)
+            cached = _QUALITY_REPORTS_BY_ID.get(cache_key)
         if cached is not None:
             return cached, indexer, res
 
@@ -2290,7 +2291,7 @@ def _get_or_compute_quality_report(analysis_id: str, *, use_cache: bool = True) 
     with _LOCK:
         if len(_QUALITY_REPORTS_BY_ID) >= _MAX_STORED_RESULTS:
             _QUALITY_REPORTS_BY_ID.pop(next(iter(_QUALITY_REPORTS_BY_ID)), None)
-        _QUALITY_REPORTS_BY_ID[analysis_id] = report
+        _QUALITY_REPORTS_BY_ID[cache_key] = report
     return report, indexer, res
 
 
