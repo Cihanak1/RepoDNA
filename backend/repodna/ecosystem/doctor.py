@@ -56,7 +56,11 @@ def run_ecosystem_doctor(
             name="required_dependencies",
             status="ok" if not missing_req else "error",
             detail="All core dependencies importable." if not missing_req else f"Missing: {', '.join(missing_req)}",
-            remediation=None if not missing_req else "Reinstall RepoDNA in your active virtualenv: pip install repodna",
+            remediation=(
+                None
+                if not missing_req
+                else "Reinstall RepoDNA from the official GitHub Release wheel or source checkout (pip install -e .). Do NOT run 'pip install repodna' from PyPI (name occupied by an unrelated project)."
+            ),
         )
     )
 
@@ -77,7 +81,7 @@ def run_ecosystem_doctor(
                 name="optional_tokenizer",
                 status="unavailable",
                 detail="tiktoken not installed; using deterministic heuristic_code_v1 (estimated mode).",
-                remediation="Optional: install exact OpenAI tokenizer extra with pip install 'repodna[tokenizer]'",
+                remediation="Optional: install exact OpenAI tokenizer with 'pip install tiktoken'",
             )
         )
 

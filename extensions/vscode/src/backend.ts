@@ -206,7 +206,7 @@ export class BackendManager {
       if (child.exitCode !== null) {
         this.ownedProcess = null;
         throw new Error(
-          `RepoDNA backend failed to start (exit code ${child.exitCode}). Ensure 'repodna' is installed in '${pythonExec}' (pip install repodna).`
+          `RepoDNA backend failed to start (exit code ${child.exitCode}). Ensure RepoDNA is installed in '${pythonExec}' from the official GitHub Release wheel or source checkout (do NOT install the unrelated 'repodna' package from PyPI).`
         );
       }
       try {
