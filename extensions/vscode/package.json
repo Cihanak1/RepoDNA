@@ -137,13 +137,16 @@
     "compile": "tsc -p ./",
     "typecheck": "tsc --noEmit -p ./",
     "test": "vitest run",
-    "package": "vsce package --no-dependencies -o repodna-vscode-1.0.1.vsix"
+    "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.90.0",
     "@vscode/vsce": "^3.3.0",
     "typescript": "^5.8.0",
-    "vitest": "^3.2.0"
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.10"
   }
 }
