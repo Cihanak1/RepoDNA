@@ -1,21 +1,19 @@
 # RepoDNA v0.12.0 — Execution State
 
-- **Baseline SHA:** `4071080090f90d302a280721274dc3ec4a63a646` (`207` commits)
-- **Active Branch:** `feat/v0.12-developer-ecosystem`
-- **Target Release:** `v0.12.0` — Developer Ecosystem
-- **Completed Stages:**
-  - Stage 1: Baseline Discovery & Host Toolchain Audit (`335` backend, `50` frontend, `42` MCP, VS Code `1.145.2` detected, PyPI `repodna` occupied by third party)
-  - Stage 2: Technical Field Research (`docs/ecosystem/BASELINE.md`, `docs/ecosystem/RESEARCH.md`, `docs/adr/ADR-009-developer-ecosystem.md`)
-- **Current Stage:** Stage 3 — Shared Versioned API Contracts, Doctor Diagnostics & CLI Standardization
-- **Publishing Access Status:**
-  - GitHub Release: AUTHORIZED (`Cihanak1`)
-  - PyPI (`repodna`): OCCUPIED by unrelated project (`github.com/repodna/repodna`) → `NOT PUBLISHED`
-  - VS Code Marketplace / Open VSX: No publisher PAT → `NOT PUBLISHED` (local VSIX built & clean-profile verified)
-  - GHCR / Container Registry: Workflow prepared; verified via GitHub Actions Docker build/runtime CI
-- **Remaining Tasks:**
-  - Shared API contract handshake (`/api/ecosystem/handshake`) + expanded `repodna doctor` + standardized CLI exit codes
-  - Safe Declarative Plugin SDK (`backend/repodna/plugins/` + `sdk/` + `examples/plugins/` + `repodna plugin ...` CLI)
-  - Full VS Code Extension (`extensions/vscode/`): manifest, backend lifecycle, Workspace Trust, native TreeViews, Unicode diagnostics, secure CSP webview, live SSE, agent context/preflight/postflight, unit + real VS Code host tests + VSIX clean-profile install
-  - Reusable GitHub Action (`integrations/github-action/`) + PR baseline regression + SARIF validation + reusable CI templates
-  - Secure multi-stage non-root Docker (`docker/Dockerfile`, `docker/docker-compose.yml`) + GitHub Actions Docker runtime test + release/publish workflows
-  - Benchmarks, 30-point security self-review, complete docs (`docs/ecosystem/*`), packaging, PR, CI, merge, tag `v0.12.0`, GitHub Release
+- **Target Release**: `v0.12.0 — Developer Ecosystem`
+- **Development Branch**: `feat/v0.12-developer-ecosystem`
+- **Baseline Main SHA**: `4071080090f90d302a280721274dc3ec4a63a646` (207 commits, `v0.11.0`)
+
+## Completed Milestones
+
+- [x] Baseline discovery, technical field research, ADR-009
+- [x] Shared ecosystem API contracts (`/api/ecosystem/handshake`, `/api/ecosystem/doctor`, `CLIExitCode`)
+- [x] Declarative Plugin SDK (schema v1.0, ReDoS guard, evaluator, CLI, 4 example packs)
+- [x] VS Code Extension (`extensions/vscode/`: 6 TreeViews, 12 commands, UTF-16 diagnostics, CSP nonce Webview, Workspace Trust `limited`, 7 Vitest tests, VSIX packaged & verified in clean VS Code `1.145.2` profile)
+- [x] Hardened Composite GitHub Action (`integrations/github-action/`) + 4 fork-safe workflow templates (`examples/workflows/`)
+- [x] Multi-stage non-root Docker distribution (`docker/Dockerfile`, `docker/docker-compose.yml`) & release-gated OIDC/GHCR workflow (`.github/workflows/publish-release.yml`)
+- [x] Comprehensive backend ecosystem test suite (16/16 passed) + expanded CI matrix (VS Code + GitHub Action + real Docker CI verification)
+- [x] Real ecosystem performance benchmarks (`benchmarks/results/v012_ecosystem_benchmarks.json`)
+- [x] Complete documentation suite (`docs/ecosystem/*.md`), 30-point security audit, README/CHANGELOG/SKILL.md sync
+- [ ] Version bump (`0.12.0`), full test verification, PR creation & CI green
+- [ ] Standard merge commit to `main`, Main CI green, final artifacts (`whl`, `tar.gz`, `vsix`, `SHA256SUMS.txt`), clean install verification, tag `v0.12.0`, GitHub Release
