@@ -58,6 +58,11 @@ from repodna.mcp.agent_tools import (
     filter_tools_by_profile,
     get_agent_mcp_tool_schemas,
 )
+from repodna.mcp.workspace_tools import (
+    WORKSPACE_MCP_TOOL_NAMES,
+    dispatch_workspace_tool,
+    get_workspace_tool_schemas,
+)
 from repodna.passport.generator import (
     export_passport_to_json,
     export_passport_to_markdown,
@@ -1880,6 +1885,76 @@ class RepoDNAMCPServer:
         def _mcp_agent_capabilities() -> str:
             return self.tool_agent_capabilities()
 
+        @self._official_server.tool(
+            name="repodna_workspace_overview",
+            description="Read-only federated overview of a multi-repository RepoDNA workspace manifest.",
+        )
+        def _mcp_workspace_overview(manifest_path: str, use_incremental_cache: bool = True) -> str:
+            return json.dumps(
+                dispatch_workspace_tool(
+                    "repodna_workspace_overview",
+                    {"manifest_path": manifest_path, "use_incremental_cache": use_incremental_cache},
+                ),
+                indent=2,
+            )
+
+        @self._official_server.tool(
+            name="repodna_workspace_dependencies",
+            description="Read-only cross-repository dependency graph, verified/candidate filters, and cycles.",
+        )
+        def _mcp_workspace_dependencies(manifest_path: str, verified_only: bool = False) -> str:
+            return json.dumps(
+                dispatch_workspace_tool(
+                    "repodna_workspace_dependencies",
+                    {"manifest_path": manifest_path, "verified_only": verified_only},
+                ),
+                indent=2,
+            )
+
+        @self._official_server.tool(
+            name="repodna_workspace_contracts",
+            description="Read-only inventory of static API contracts across workspace repositories.",
+        )
+        def _mcp_workspace_contracts(manifest_path: str) -> str:
+            return json.dumps(
+                dispatch_workspace_tool("repodna_workspace_contracts", {"manifest_path": manifest_path}),
+                indent=2,
+            )
+
+        @self._official_server.tool(
+            name="repodna_workspace_impact",
+            description="Read-only bounded cross-repository change impact report for a changed repository alias.",
+        )
+        def _mcp_workspace_impact(
+            manifest_path: str,
+            changed_alias: str,
+            changed_targets: list[str] | None = None,
+        ) -> str:
+            return json.dumps(
+                dispatch_workspace_tool(
+                    "repodna_workspace_impact",
+                    {
+                        "manifest_path": manifest_path,
+                        "changed_alias": changed_alias,
+                        "changed_targets": changed_targets or [],
+                    },
+                ),
+                indent=2,
+            )
+
+        @self._official_server.tool(
+            name="repodna_workspace_context",
+            description="Read-only global token-budgeted multi-repository AI context pack.",
+        )
+        def _mcp_workspace_context(manifest_path: str, task: str, token_budget: int = 2048) -> str:
+            return json.dumps(
+                dispatch_workspace_tool(
+                    "repodna_workspace_context",
+                    {"manifest_path": manifest_path, "task": task, "token_budget": token_budget},
+                ),
+                indent=2,
+            )
+
         # Respect opt-in tool profile on official SDK server too
         allowlist = PROFILE_ALLOWLISTS.get(self.tool_profile)
         if allowlist is not None and hasattr(self._official_server, "_tool_manager"):
@@ -2681,6 +2756,7 @@ class RepoDNAMCPServer:
             },
         ]
         all_tools.extend(get_agent_mcp_tool_schemas())
+        all_tools.extend(get_workspace_tool_schemas())
         return filter_tools_by_profile(all_tools, self.tool_profile)
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -2994,6 +3070,9 @@ class RepoDNAMCPServer:
                 )
             elif name == "repodna_agent_capabilities":
                 content = self.tool_agent_capabilities()
+
+            elif name in WORKSPACE_MCP_TOOL_NAMES:
+                content = json.dumps(dispatch_workspace_tool(name, arguments), indent=2)
 
             else:
                 return {

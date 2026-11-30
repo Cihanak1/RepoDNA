@@ -129,7 +129,7 @@ def test_real_mcp_subprocess_stdio_protocol_and_stdout_integrity(tmp_path: Path)
         assert 2 in by_id
         tools = by_id[2]["result"]["tools"]
         tool_names = {t["name"] for t in tools}
-        assert len(tools) == 42
+        assert len(tools) == 47
         for expected_new in (
             "repodna_task_context",
             "repodna_repository_map",
@@ -174,7 +174,7 @@ def test_mcp_tool_profiles_and_annotations(tmp_path: Path) -> None:
     full_tools = srv_full.get_tools_list()
     min_tools = srv_min.get_tools_list()
 
-    assert len(full_tools) == 42
+    assert len(full_tools) == 47
     assert len(min_tools) == 9
     assert len(json.dumps(min_tools)) < len(json.dumps(full_tools)) * 0.35
     for t in min_tools:

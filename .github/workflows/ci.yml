@@ -287,7 +287,7 @@ jobs:
           assert d['compatible'] is True
           assert d['read_only'] is True
           assert d['zero_execution'] is True
-          assert d['mcp_tool_count'] == 42
+          assert d['mcp_tool_count'] == 47
           print('Docker handshake verified:', d['service'], d['product_version'], 'protocol', d['protocol_version'])
           "
 
