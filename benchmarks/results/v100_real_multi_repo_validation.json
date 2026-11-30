@@ -1,0 +1,107 @@
+{
+  "schema_version": "1.0",
+  "product_version": "0.14.0",
+  "generated_at": "2026-11-30T15:38:32.218519+00:00",
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "stacks": [
+    {
+      "stack_id": "pallets_core",
+      "name": "Pallets Core Stack (MarkupSafe + Jinja2 + Flask)",
+      "repositories": [
+        {
+          "alias": "markupsafe",
+          "url": "https://github.com/pallets/markupsafe.git",
+          "tag": "3.0.2",
+          "immutable_sha": "28ace20b140d15c083e1cbc163ee6b7778ba098c"
+        },
+        {
+          "alias": "jinja",
+          "url": "https://github.com/pallets/jinja.git",
+          "tag": "3.1.5",
+          "immutable_sha": "877f6e51be8e1765b06d911cfaa9033775f051d1"
+        },
+        {
+          "alias": "flask",
+          "url": "https://github.com/pallets/flask.git",
+          "tag": "3.1.0",
+          "immutable_sha": "ab8149664182b662453a563161aa89013c806dc9"
+        }
+      ],
+      "total_files_analyzed": 402,
+      "cold_ms": 3466.99,
+      "warm_ms": 923.74,
+      "warm_reused_repos": 3,
+      "observed_edges": [
+        [
+          "flask",
+          "jinja"
+        ],
+        [
+          "jinja",
+          "markupsafe"
+        ]
+      ],
+      "expected_edges": [
+        [
+          "flask",
+          "jinja"
+        ],
+        [
+          "jinja",
+          "markupsafe"
+        ]
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "impact_direct": [
+        "jinja"
+      ],
+      "impact_transitive": [
+        "flask"
+      ]
+    },
+    {
+      "stack_id": "encode_http",
+      "name": "Encode HTTP Stack (HTTPCore + HTTPX)",
+      "repositories": [
+        {
+          "alias": "httpcore",
+          "url": "https://github.com/encode/httpcore.git",
+          "tag": "1.0.7",
+          "immutable_sha": "a1735520e3826ccc861cdadf3e692abfbb19ac6a"
+        },
+        {
+          "alias": "httpx",
+          "url": "https://github.com/encode/httpx.git",
+          "tag": "0.28.1",
+          "immutable_sha": "26d48e0634e6ee9cdc0533996db289ce4b430177"
+        }
+      ],
+      "total_files_analyzed": 205,
+      "cold_ms": 2314.99,
+      "warm_ms": 585.62,
+      "warm_reused_repos": 2,
+      "observed_edges": [
+        [
+          "httpx",
+          "httpcore"
+        ]
+      ],
+      "expected_edges": [
+        [
+          "httpx",
+          "httpcore"
+        ]
+      ],
+      "precision": 1.0,
+      "recall": 1.0,
+      "impact_direct": [
+        "httpx"
+      ],
+      "impact_transitive": []
+    }
+  ]
+}
