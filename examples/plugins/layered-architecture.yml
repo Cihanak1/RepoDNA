@@ -1,0 +1,31 @@
+plugin_id: repodna.layered-architecture
+plugin_version: "1.0.0"
+schema_version: "1.0"
+compatible_repodna_versions: ">=0.12.0,<1.0.0"
+description: Enforces clean layered architecture boundaries (domain must not depend on API/UI).
+author: RepoDNA Team
+license: MIT
+supported_languages:
+  - Python
+  - TypeScript
+  - C#
+  - Java
+rules:
+  - rule_id: LAYER-001
+    kind: prohibited_dependency_direction
+    title: Domain layer must not import API or UI modules
+    severity: critical
+    params:
+      from_prefix: domain
+      to_prefix: api
+    remediation: Invert the dependency using an interface or service contract in the domain layer.
+  - rule_id: LAYER-002
+    kind: required_boundary
+    title: Core layer may only depend on schemas or utils
+    severity: warning
+    params:
+      layer_prefix: core
+      allowed_target_prefixes:
+        - schemas
+        - utils
+    remediation: Keep core modules decoupled from outer presentation or transport layers.

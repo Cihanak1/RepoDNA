@@ -24,6 +24,7 @@ from repodna.brain.models import (
 from repodna.brain.retrieval import SmartRetrievalEngine
 from repodna.cli.agent_cmd import handle_agent_command, register_agent_subcommands
 from repodna.cli.installer import AgentInstaller, run_doctor
+from repodna.cli.plugin_cmd import handle_plugin_command, register_plugin_subcommands
 from repodna.context.builder import AgentContextBuilder
 from repodna.contract import (
     ArchitectureContract,
@@ -1039,6 +1040,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     tm_p.add_argument("--no-cache", action="store_true", default=False)
 
     register_agent_subcommands(sub)
+    register_plugin_subcommands(sub)
 
     return parser
 
@@ -1054,6 +1056,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "agent":
         return handle_agent_command(args)
+
+    if args.command == "plugin":
+        return handle_plugin_command(args)
 
     if args.command == "analyze":
         source_type = _detect_source_type(args.target)

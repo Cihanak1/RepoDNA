@@ -1,0 +1,38 @@
+plugin_id: repodna.python-maintainability
+plugin_version: "1.0.0"
+schema_version: "1.0"
+compatible_repodna_versions: ">=0.12.0,<1.0.0"
+description: Maintainability and naming checks for Python services.
+author: RepoDNA Team
+license: MIT
+supported_languages:
+  - Python
+rules:
+  - rule_id: PY-001
+    kind: complexity_threshold
+    title: Limit Python function cyclomatic complexity
+    severity: warning
+    languages:
+      - Python
+    params:
+      max_cyclomatic: 12
+      max_function_length: 100
+    remediation: Decompose deeply nested branches into focused helper functions.
+  - rule_id: PY-002
+    kind: forbidden_import
+    title: Disallow unsafe pickle deserialization imports
+    severity: critical
+    languages:
+      - Python
+    params:
+      import_pattern: "^pickle$"
+    remediation: Use JSON or typed Pydantic serialization instead of pickle.
+  - rule_id: PY-003
+    kind: test_relationship
+    title: Flag production Python modules without static test relationships
+    severity: info
+    languages:
+      - Python
+    params:
+      production_prefix: src
+    remediation: Add unit tests referencing the module (static check, not runtime coverage).

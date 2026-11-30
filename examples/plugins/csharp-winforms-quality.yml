@@ -1,0 +1,29 @@
+plugin_id: repodna.csharp-winforms-quality
+plugin_version: "1.0.0"
+schema_version: "1.0"
+compatible_repodna_versions: ">=0.12.0,<1.0.0"
+description: Quality and maintainability guardrails for C# WinForms applications.
+author: RepoDNA Team
+license: MIT
+supported_languages:
+  - C#
+rules:
+  - rule_id: WINFORMS-001
+    kind: complexity_threshold
+    title: Keep WinForms form handlers and methods concise
+    severity: warning
+    languages:
+      - C#
+    params:
+      max_cyclomatic: 10
+      max_function_length: 80
+    remediation: Extract business logic out of Form event handlers into testable service classes.
+  - rule_id: WINFORMS-002
+    kind: symbol_visibility
+    title: Avoid overly broad public surface per C# file
+    severity: info
+    languages:
+      - C#
+    params:
+      max_exported_symbols_per_file: 25
+    remediation: Split large form or helper classes into cohesive partial or service types.
