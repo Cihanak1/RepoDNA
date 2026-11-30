@@ -3,8 +3,8 @@ requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "repodna"
-version = "0.14.0"
+name = "repodna-engine"
+version = "1.0.0"
 description = "RepoDNA — Developer Repository Intelligence Platform for AI agent context packing, architectural graph analysis, deep code intelligence, and live architecture monitoring."
 readme = "README.md"
 requires-python = ">=3.12"

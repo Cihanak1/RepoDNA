@@ -205,8 +205,8 @@ jobs:
 
       - name: Verify VSIX integrity
         run: |
-          test -s repodna-0.14.0.vsix
-          ls -lh repodna-0.14.0.vsix
+          test -s repodna-1.0.0.vsix
+          ls -lh repodna-1.0.0.vsix
 
   ecosystem-integration:
     name: Ecosystem Integration (Plugins, GitHub Action, Docker Non-Root Runtime)
