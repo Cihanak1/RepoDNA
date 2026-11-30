@@ -1,53 +1,43 @@
 # Contributing to RepoDNA
 
-Thank you for your interest in contributing to **RepoDNA — Developer Repository Intelligence Platform**!
-
-## Architecture Principles
-
-1. **Core Engine Independence**:
-   - All static analysis logic under `backend/repodna/` (`parsers`, `graph`, `git_insights`, `rules`, `reports`, `security`, `storage`) must remain decoupled from the web UI so the standalone CLI (`repodna analyze`) and FastAPI server share the exact same deterministic engine.
-2. **Deterministic, Explainable Rules**:
-   - Never add opaque or non-deterministic scoring to `backend/repodna/rules/health.py`. Every architectural rule must declare its mathematical deduction formula, threshold, concrete file evidence, and actionable engineering remediation.
-3. **Security First**:
-   - Never execute code from scanned repositories.
-   - Preserve all SSRF, symlink, path traversal, and file size guardrails in `backend/repodna/security/validators.py`.
+Thank you for your interest in contributing to **RepoDNA**.
 
 ## Development Setup
 
-### Backend (Python 3.12+)
+```bash
+git clone https://github.com/Cihanak1/RepoDNA.git
+cd RepoDNA
+
+# Python 3.12+ backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate | Linux/macOS: source .venv/bin/activate
+pip install -e ".[dev]"
+
+# React/TypeScript frontend
+cd frontend && npm ci && cd ..
+
+# VS Code extension
+cd extensions/vscode && npm ci && cd ..
+```
+
+## Verification Commands
 
 ```bash
-python -m pip install -e ".[dev]"
+# Backend lint, types, and tests
 python -m ruff check backend
 python -m mypy backend
-python -m pytest -v
+python -m pytest -q
+
+# Frontend checks and tests
+cd frontend && npm run typecheck && npm run lint && npm test -- --run && npm run build
+
+# VS Code extension checks
+cd extensions/vscode && npm run compile && npm test
 ```
 
-### Frontend (Node.js 20+ / TypeScript / Vite)
+## Engineering Rules
 
-```bash
-cd frontend
-npm install
-npm run typecheck
-npm test
-npm run build
-```
-
-### End-to-End Browser Verification (Playwright)
-
-```bash
-# Terminal 1: Start Backend API on port 8000
-python -m uvicorn repodna.api.app:app --host 127.0.0.1 --port 8000
-
-# Terminal 2: Start Frontend on port 5173 and run Playwright
-cd frontend
-npx playwright test
-```
-
-## Commit Message Convention
-
-We follow [Conventional Commits](https://www.conventionalcommits.org/):
-- `feat(backend): ...` / `feat(ui): ...`
-- `fix(security): ...`
-- `test(e2e): ...`
-- `docs: ...`
+- **Zero Target Code Execution:** Never execute analyzed repository code, build scripts, or tests.
+- **Evidence Over Claims:** Every static finding must cite verifiable AST/file evidence and honestly disclose limitations (`UNKNOWN`, `CANDIDATE`, `INCOMPLETE`).
+- **Pull Requests:** Develop on feature branches (`feat/...`, `fix/...`), keep commits atomic and meaningful, and ensure all CI jobs pass before merge.
+- **Security Issues:** Report privately via GitHub Security Advisories (see [`SECURITY.md`](./SECURITY.md)).
