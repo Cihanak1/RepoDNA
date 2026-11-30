@@ -47,6 +47,10 @@ inputs:
     description: "Bounded worker count (1..8)."
     required: false
     default: "2"
+  workspace-manifest:
+    description: "Optional path to an explicit repodna-workspace.yml for multi-repository CI verification (never auto-clones private repos)."
+    required: false
+    default: ""
 
 outputs:
   verdict:
@@ -92,5 +96,6 @@ runs:
         REPODNA_INPUT_OUTPUT_PATH: ${{ inputs.output-path }}
         REPODNA_INPUT_CACHE: ${{ inputs.cache-enabled }}
         REPODNA_INPUT_WORKERS: ${{ inputs.workers }}
+        REPODNA_INPUT_WORKSPACE_MANIFEST: ${{ inputs.workspace-manifest }}
       run: |
         python3 "${GITHUB_ACTION_PATH}/run_action.py"
