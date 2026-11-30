@@ -4,6 +4,22 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-11-30
+
+### Added
+- **Professional Workstation Shell & Design System (`frontend/src/`)**:
+  - Added High-Contrast theme (`:root[data-contrast="high"]`), reduced-motion media queries, and standardized focus/surface tokens in `tokens.css`.
+  - Added versioned corruption-safe layout persistence (`LAYOUT_SCHEMA_VERSION = 2`) and sanitized recent-workspace management in `utils/preferences.ts`.
+  - Built 7-domain `WorkstationActivityRail.tsx`, compact `WorkstationStatusBar.tsx` (mode, contrast, reset-layout, live status, `47 MCP` trust badge), bounded `UnifiedFindingsView.tsx` (`25` rows/page, architecture + quality), and `ReportCenterView.tsx` (JSON, HTML, SARIF 2.1.0, Passport).
+  - Added `professional-workstation.test.tsx` (`56` frontend tests passing) and real-browser Playwright `e2e/professional-workstation.spec.ts`.
+- **Bundled Production WebUI in Python Wheel (`backend/repodna/webui/`, `api/app.py`, `pyproject.toml`)**:
+  - FastAPI now serves the compiled production Workstation UI at `/` and `/assets/*` (strictly path-contained, verified in `test_webui_serving.py`) directly from installed release wheels.
+- **Carryover Verification Debt Closed**:
+  - Verified real Electron VS Code Extension Host (`1.145.2`) activation and all `12` `repodna.*` commands in isolated profile (`extensions/vscode/src/hostTest/index.ts`, `scripts/run-host-test.mjs`).
+  - Validated Multi-Repository Intelligence on real interconnected Pallets OSS repos (`markupsafe@3.0.2`, `jinja@3.1.5`, `flask@3.1.0` — `402` files, `1.0000` precision/recall, `3/3` warm reuse) in `benchmarks/results/v014_real_multi_repo_validation.json`.
+- **Documentation & Self-Review**:
+  - Published ADR-011 and complete `docs/workstation/*.md` suite including 30-point independent product self-review (`VALIDATION.md`).
+
 ## [0.13.0] - 2026-11-30
 
 ### Added

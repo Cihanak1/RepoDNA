@@ -1,12 +1,25 @@
 # RepoDNA — Developer Repository Intelligence Platform
 
 [![CI](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml/badge.svg)](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.13.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
+[![Release](https://img.shields.io/badge/release-v0.14.0-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-**RepoDNA** is an evidence-based, local-first Multi-Repository Intelligence, AI Agent Intelligence, deep code quality, live architecture, and developer ecosystem platform.
+**RepoDNA** is an evidence-based, local-first Professional Workstation for Multi-Repository Intelligence, AI Agent Intelligence, deep code quality, and live architecture analysis.
+
+---
+
+## Professional Workstation (v0.14.0 Release)
+
+RepoDNA v0.14.0 unifies every RepoDNA capability into a coherent, keyboard-first, accessible developer workstation and closes carryover verification debt ahead of v1.0.0:
+
+- **IDE-Inspired Docked Workstation Shell (`WorkstationActivityRail`, `WorkstationStatusBar`)**: Organizes all capabilities into 7 coherent domains (Architecture, Code Intel, Findings, Changes, Agent, Workspaces, Reports) with Light/Dark/High-Contrast themes (`tokens.css`), reduced-motion support, TR/EN localization, and versioned corruption-safe layout persistence (`LAYOUT_SCHEMA_VERSION = 2`).
+- **Unified Findings Investigation & Report Center (`UnifiedFindingsView`, `ReportCenterView`)**: Combines Architecture Guardian and Code Quality findings in a single bounded (`25` rows/page) filterable table with direct graph navigation, plus a unified Report Center for deterministic JSON, HTML, SARIF 2.1.0, and Repository Passport exports.
+- **Bundled Production WebUI inside the Python Wheel (`repodna/webui/`)**: Official release wheels now bundle the compiled React Workstation UI and serve it directly at `http://127.0.0.1:8000/` via `repodna start` with strict asset path containment.
+- **Real VS Code Extension Host Verification**: Verified activation and registration of all `12` `repodna.*` commands inside a genuine isolated Electron VS Code Extension Host (`1.145.2`) via `extensions/vscode/scripts/run-host-test.mjs`.
+- **Real Interconnected Open-Source Multi-Repository Validation**: Verified on `pallets/markupsafe@3.0.2` + `pallets/jinja@3.1.5` + `pallets/flask@3.1.0` (`402` real files) with **1.0000 precision / 1.0000 recall**, `3/3` warm incremental reuse, and `0.053 ms` cross-repo impact (`markupsafe -> jinja -> flask`).
+- **Safe Installation**: Install from [GitHub Releases](https://github.com/Cihanak1/RepoDNA/releases) (`pip install repodna-0.14.0-py3-none-any.whl`). Do **not** run `pip install repodna` (PyPI `repodna` belongs to an unrelated project).
 
 ---
 
