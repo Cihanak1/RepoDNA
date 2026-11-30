@@ -20,17 +20,70 @@ from repodna.plugins.models import (
     PluginValidationError,
 )
 
-# Heuristic ReDoS detector: rejects nested quantifiers, catastrophic alternation loops, and backreferences
-_REDOS_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\([^)]*[+*][^)]*\)[+*?]"),  # e.g. (a+)+, (.*)*, ([a-z]+)+
-    re.compile(r"\([^)]*\|[^)]*\)[+*]"),  # e.g. (a|aa)+
-    re.compile(r"\\[1-9]"),  # backreferences
-    re.compile(r"\{\d{3,}"),  # huge repetition counts like {1000}
+# Structural ReDoS guard (SEC-10): enforces a safe linear-time regex subset without private APIs
+_BACKREF_OR_LOOKAROUND_RE = re.compile(r"\\[1-9]|\(\?[=!<]")
+_BOUNDED_QUANT_RE = re.compile(r"\{(\d+)(?:,(\d*))?\}")
+_ADJACENT_UNBOUNDED_RE = re.compile(
+    r"(?:\.\*|\.\+|\\w\+|\\w\*|\\S\+|\\S\*|\[[^\]]+\][+*])(?:\.\*|\.\+|\\w\+|\\w\*|\\S\+|\\S\*|\[[^\]]+\][+*])"
 )
+_MAX_BOUNDED_REPEAT = 32
+
+
+def _has_unsafe_nested_or_alternation_quantifier(pattern: str) -> bool:
+    """Walks the regex structure tracking group depth to reject nested quantifiers and quantified alternations."""
+    # Stack frames: [has_inner_quantifier, has_alternation]
+    stack: list[list[bool]] = []
+    in_char_class = False
+    i = 0
+    n = len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if in_char_class:
+            if ch == "]":
+                in_char_class = False
+            i += 1
+            continue
+        if ch == "[":
+            in_char_class = True
+            i += 1
+            continue
+        if ch == "(":
+            stack.append([False, False])
+            i += 1
+            continue
+        if ch == "|":
+            if stack:
+                stack[-1][1] = True
+            i += 1
+            continue
+        if ch == ")":
+            frame = stack.pop() if stack else [False, False]
+            # Check if this group is followed by a quantifier (+, *, ?, or {m,n})
+            next_idx = i + 1
+            is_quantified = False
+            if next_idx < n and pattern[next_idx] in "+*?{":
+                # A bare single optional `?` on a non-nested group is safe; +, *, {n,m} with repeat > 1 are dangerous
+                if pattern[next_idx] in "+*{":
+                    is_quantified = True
+                elif pattern[next_idx] == "?" and frame[0]:
+                    is_quantified = True
+            if is_quantified and (frame[0] or frame[1]):
+                return True
+            if stack and (frame[0] or is_quantified):
+                stack[-1][0] = True
+            i += 1
+            continue
+        if ch in "+*{" and stack:
+            stack[-1][0] = True
+        i += 1
+    return False
 
 
 def validate_safe_regex(pattern: str) -> re.Pattern[str]:
-    """Validates and compiles a bounded regex while rejecting ReDoS-prone constructs."""
+    """Validates and compiles a bounded regex while rejecting ReDoS-prone constructs (SEC-10)."""
     if not isinstance(pattern, str) or not pattern:
         raise PluginValidationError("INVALID_REGEX", "Regex pattern must be a non-empty string.")
     if len(pattern) > MAX_REGEX_LEN:
@@ -38,12 +91,24 @@ def validate_safe_regex(pattern: str) -> re.Pattern[str]:
             "REGEX_TOO_LONG",
             f"Regex length {len(pattern)} exceeds maximum allowed length of {MAX_REGEX_LEN}.",
         )
-    for danger in _REDOS_PATTERNS:
-        if danger.search(pattern):
+    if _BACKREF_OR_LOOKAROUND_RE.search(pattern):
+        raise PluginValidationError(
+            "UNSAFE_REDOS_REGEX",
+            f"Regex '{pattern}' rejected by ReDoS guard (backreferences and lookarounds are disallowed).",
+        )
+    for m in _BOUNDED_QUANT_RE.finditer(pattern):
+        low = int(m.group(1))
+        high = int(m.group(2)) if m.group(2) else low
+        if low > _MAX_BOUNDED_REPEAT or high > _MAX_BOUNDED_REPEAT:
             raise PluginValidationError(
                 "UNSAFE_REDOS_REGEX",
-                f"Regex '{pattern}' rejected by ReDoS guard (nested quantifiers, quantified alternation, or backreferences are disallowed).",
+                f"Regex '{pattern}' rejected by ReDoS guard (bounded repetition exceeds {_MAX_BOUNDED_REPEAT}).",
             )
+    if _ADJACENT_UNBOUNDED_RE.search(pattern) or _has_unsafe_nested_or_alternation_quantifier(pattern):
+        raise PluginValidationError(
+            "UNSAFE_REDOS_REGEX",
+            f"Regex '{pattern}' rejected by ReDoS guard (nested/overlapping quantifiers or quantified alternation disallowed).",
+        )
     try:
         return re.compile(pattern)
     except re.error as exc:
@@ -102,7 +167,12 @@ def load_and_validate_plugin_manifest(
 
     raw_text = p.read_text(encoding="utf-8", errors="replace")
     try:
-        data = json.loads(raw_text) if p.suffix.lower() == ".json" else yaml.safe_load(raw_text)
+        if p.suffix.lower() == ".json":
+            data = json.loads(raw_text)
+        else:
+            from repodna.security.safe_yaml import safe_load_bounded_yaml
+
+            data = safe_load_bounded_yaml(raw_text, max_bytes=MAX_MANIFEST_BYTES, max_aliases=0)
     except Exception as exc:
         raise PluginValidationError("PARSE_ERROR", f"Failed to parse plugin manifest '{p.name}': {exc}") from exc
 
