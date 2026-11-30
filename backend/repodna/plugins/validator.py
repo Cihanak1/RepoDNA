@@ -112,7 +112,17 @@ def load_and_validate_plugin_manifest(
     _check_nesting_depth(data)
 
     # Reject unknown executable keys explicitly
-    for forbidden_key in ("entrypoint", "python_module", "script", "command", "exec", "shell"):
+    for forbidden_key in (
+        "entrypoint",
+        "python_module",
+        "script",
+        "command",
+        "exec",
+        "shell",
+        "eval",
+        "python",
+        "hook",
+    ):
         if forbidden_key in data:
             raise PluginValidationError(
                 "EXECUTABLE_PLUGIN_DISALLOWED",
