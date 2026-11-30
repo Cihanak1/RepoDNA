@@ -207,8 +207,69 @@ jobs:
 
       - name: Verify VSIX integrity
         run: |
-          test -s repodna-1.0.0.vsix
-          ls -lh repodna-1.0.0.vsix
+          python3 - <<'PY'
+          import hashlib, json, xml.etree.ElementTree as ET, zipfile
+          from pathlib import Path
+
+          pkg = json.loads(Path("package.json").read_text(encoding="utf-8"))
+          name = pkg["name"]
+          version = pkg["version"]
+          publisher = pkg["publisher"]
+          vsix_path = Path(f"{name}-{version}.vsix")
+          if not vsix_path.is_file() or vsix_path.stat().st_size == 0:
+              raise SystemExit(f"Expected non-empty VSIX artifact: {vsix_path}")
+
+          raw = vsix_path.read_bytes()
+          sha256 = hashlib.sha256(raw).hexdigest()
+
+          with zipfile.ZipFile(vsix_path, "r") as zf:
+              names = set(zf.namelist())
+              required = {
+                  "extension.vsixmanifest",
+                  "extension/package.json",
+                  "extension/readme.md",
+                  "extension/LICENSE.txt",
+                  "extension/media/icon.png",
+                  "extension/dist/extension.js",
+              }
+              missing = sorted(required - names)
+              if missing:
+                  raise SystemExit(f"VSIX missing required entries: {missing}")
+
+              forbidden = sorted(
+                  n for n in names
+                  if n.startswith("extension/node_modules/")
+                  or n.startswith("extension/dist/test/")
+                  or n.startswith("extension/dist/hostTest/")
+                  or n.startswith("extension/scripts/")
+                  or n.endswith(".map")
+              )
+              if forbidden:
+                  raise SystemExit(f"VSIX contains forbidden dev/test entries: {forbidden}")
+
+              manifest_xml = zf.read("extension.vsixmanifest").decode("utf-8")
+              root = ET.fromstring(manifest_xml)
+              ns = {"v": "http://schemas.microsoft.com/developer/vsx-schema/2011"}
+              identity = root.find(".//v:Metadata/v:Identity", ns)
+              if identity is None:
+                  raise SystemExit("VSIX manifest missing Identity element")
+              if identity.attrib.get("Id") != name:
+                  raise SystemExit(f"Manifest Id mismatch: {identity.attrib.get('Id')} != {name}")
+              if identity.attrib.get("Publisher") != publisher:
+                  raise SystemExit(f"Manifest Publisher mismatch: {identity.attrib.get('Publisher')} != {publisher}")
+              if identity.attrib.get("Version") != version:
+                  raise SystemExit(f"Manifest Version mismatch: {identity.attrib.get('Version')} != {version}")
+
+              for entry in sorted(names):
+                  if entry.endswith(".png"):
+                      continue
+                  if "repodna-dev" in zf.read(entry).decode("utf-8", errors="replace"):
+                      raise SystemExit(f"Found obsolete publisher 'repodna-dev' in {entry}")
+
+          print(f"VSIX VERIFIED: {vsix_path} ({len(raw)} bytes, {len(names)} files)")
+          print(f"IDENTITY: {publisher}.{name}@{version}")
+          print(f"SHA256: {sha256}")
+          PY
 
   ecosystem-integration:
     name: Ecosystem Integration (Plugins, GitHub Action, Docker Non-Root Runtime)
