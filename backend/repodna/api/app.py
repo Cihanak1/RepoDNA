@@ -120,8 +120,23 @@ from repodna.security.validators import (
 
 logger = logging.getLogger("repodna.api")
 
-_LOOPBACK_ORIGIN_RE = re.compile(r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$", re.IGNORECASE)
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]", "testserver"})
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+_SESSION_COOKIE_NAME = "repodna_session"
+_PUBLIC_PATHS = frozenset({"/", "/api/health", "/api/ecosystem/handshake", "/favicon.ico"})
+
+
+def _get_active_api_token() -> str | None:
+    """Returns the active per-launch session token if local API authentication is enabled."""
+    tok = os.environ.get("REPODNA_API_TOKEN", "").strip()
+    return tok if tok else None
+
+
+def _is_testserver_allowed() -> bool:
+    """Allows Starlette/FastAPI TestClient 'testserver' Host only under pytest or explicit test flag."""
+    return (
+        "PYTEST_CURRENT_TEST" in os.environ
+        or os.environ.get("REPODNA_ALLOW_TESTSERVER_HOST") == "1"
+    )
 
 
 def _extract_host_without_port(host_header: str) -> str:
@@ -130,6 +145,40 @@ def _extract_host_without_port(host_header: str) -> str:
         end = cleaned.find("]")
         return cleaned[: end + 1] if end != -1 else cleaned
     return cleaned.split(":", 1)[0]
+
+
+def _extract_origin_host_port(origin_header: str) -> str:
+    from urllib.parse import urlparse
+
+    parsed = urlparse(origin_header.strip())
+    if not parsed.scheme or not parsed.hostname:
+        return ""
+    host = parsed.hostname.lower()
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    if parsed.port is not None:
+        return f"{host}:{parsed.port}"
+    default_port = 443 if parsed.scheme.lower() == "https" else 80
+    return f"{host}:{default_port}"
+
+
+def _normalize_host_port(host_header: str, scheme: str = "http") -> str:
+    cleaned = host_header.strip().lower()
+    if not cleaned:
+        return ""
+    if cleaned.startswith("["):
+        end = cleaned.find("]")
+        if end == -1:
+            return ""
+        rest = cleaned[end + 1 :]
+        if rest.startswith(":"):
+            return cleaned
+        default_port = 443 if scheme == "https" else 80
+        return f"{cleaned}:{default_port}"
+    if ":" in cleaned:
+        return cleaned
+    default_port = 443 if scheme == "https" else 80
+    return f"{cleaned}:{default_port}"
 
 
 @asynccontextmanager
@@ -163,32 +212,78 @@ def security_validation_error_handler(
 @app.middleware("http")
 async def loopback_security_middleware(request: Request, call_next: Any) -> Response:
     """
-    Protect local-first API against DNS rebinding and cross-origin CSRF attacks.
-    Validates Host header against loopback names and Origin header (when sent by browsers)
-    against explicit loopback origins. CLI / local non-browser clients without Origin remain allowed.
+    Protect local-first API against DNS rebinding, cross-port localhost CSRF, and unauthenticated access.
+
+    1. Host validation (SEC-14): Rejects missing Host headers and non-loopback Host headers.
+       'testserver' is accepted only under pytest or explicit REPODNA_ALLOW_TESTSERVER_HOST=1.
+    2. Exact-origin validation (SEC-05): Cross-port localhost browser origins are blocked unless
+       exact same-origin with the server Host or explicitly listed in REPODNA_ALLOWED_ORIGINS.
+    3. Per-launch session authentication (SEC-05): When REPODNA_API_TOKEN is set (default for
+       `repodna start` and VS Code managed backends), all non-public `/api/*` routes require
+       either `Authorization: Bearer <token>`, `X-RepoDNA-Token: <token>`, or the same-origin
+       HttpOnly SameSite=Strict session cookie set on `/`.
     """
-    host_hdr = request.headers.get("host", "")
-    if host_hdr:
-        host_name = _extract_host_without_port(host_hdr)
-        if host_name not in _LOOPBACK_HOSTS:
-            return JSONResponse(
-                status_code=403,
-                content={
-                    "code": "FORBIDDEN_HOST",
-                    "message": "Untrusted Host header rejected by loopback security policy.",
-                },
-            )
+    import hmac
+
+    host_hdr = request.headers.get("host", "").strip()
+    if not host_hdr:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "code": "FORBIDDEN_HOST",
+                "message": "Missing Host header rejected by loopback security policy.",
+            },
+        )
+
+    host_name = _extract_host_without_port(host_hdr)
+    allowed_hosts = _LOOPBACK_HOSTS | ({"testserver"} if _is_testserver_allowed() else set())
+    if host_name not in allowed_hosts:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "code": "FORBIDDEN_HOST",
+                "message": "Untrusted Host header rejected by loopback security policy.",
+            },
+        )
 
     origin_hdr = request.headers.get("origin")
     if origin_hdr:
         extra_raw = os.environ.get("REPODNA_ALLOWED_ORIGINS", "")
-        extra_allowed = {o.strip() for o in extra_raw.split(",") if o.strip()}
-        if not _LOOPBACK_ORIGIN_RE.match(origin_hdr) and origin_hdr not in extra_allowed:
+        extra_allowed = {o.strip().rstrip("/") for o in extra_raw.split(",") if o.strip()}
+        req_host_port = _normalize_host_port(host_hdr, request.url.scheme)
+        origin_host_port = _extract_origin_host_port(origin_hdr)
+        is_same_origin = bool(origin_host_port and req_host_port and origin_host_port == req_host_port)
+        if not is_same_origin and origin_hdr.strip().rstrip("/") not in extra_allowed:
             return JSONResponse(
                 status_code=403,
                 content={
                     "code": "FORBIDDEN_ORIGIN",
-                    "message": "Cross-origin requests from untrusted origins are blocked.",
+                    "message": "Cross-origin requests from untrusted or cross-port origins are blocked.",
+                },
+            )
+
+    active_token = _get_active_api_token()
+    path = request.url.path
+    is_public = (
+        path in _PUBLIC_PATHS
+        or path.startswith("/assets/")
+        or request.method == "OPTIONS"
+    )
+    if active_token and not is_public and path.startswith("/api/"):
+        provided: str | None = None
+        auth_hdr = request.headers.get("authorization", "")
+        if auth_hdr.lower().startswith("bearer "):
+            provided = auth_hdr[7:].strip()
+        if not provided:
+            provided = request.headers.get("x-repodna-token", "").strip() or None
+        if not provided:
+            provided = request.cookies.get(_SESSION_COOKIE_NAME)
+        if not provided or not hmac.compare_digest(provided, active_token):
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "code": "UNAUTHORIZED",
+                    "message": "Missing or invalid local API session token.",
                 },
             )
 
@@ -197,10 +292,14 @@ async def loopback_security_middleware(request: Request, call_next: Any) -> Resp
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$",
+    allow_origins=[
+        o.strip().rstrip("/")
+        for o in os.environ.get("REPODNA_ALLOWED_ORIGINS", "").split(",")
+        if o.strip()
+    ],
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Last-Event-ID", "Accept", "Cache-Control"],
+    allow_headers=["Content-Type", "Last-Event-ID", "Accept", "Cache-Control", "Authorization", "X-RepoDNA-Token"],
 )
 
 # In-memory bounded job & result store
@@ -2534,9 +2633,29 @@ app.include_router(
 @app.get("/api/ecosystem/handshake")
 def ecosystem_handshake_endpoint(
     client_protocol: str | None = Query(default=None),
+    client_nonce: str | None = Query(default=None, max_length=128),
 ) -> dict[str, Any]:
-    """Versioned identity and capability handshake for VS Code extension, CI, and CLI clients."""
-    return build_ecosystem_handshake(client_protocol=client_protocol).model_dump(mode="json")
+    """Versioned identity and capability handshake for VS Code extension, CI, and CLI clients.
+
+    When ``REPODNA_API_TOKEN`` is active and ``client_nonce`` is supplied, computes an
+    HMAC-SHA256 ``instance_proof`` proving this loopback listener possesses the spawned token
+    without ever revealing the token itself.
+    """
+    import hashlib
+    import hmac
+
+    payload = build_ecosystem_handshake(client_protocol=client_protocol).model_dump(mode="json")
+    active_token = _get_active_api_token()
+    payload["auth_required"] = bool(active_token)
+    if active_token and client_nonce:
+        payload["instance_proof"] = hmac.new(
+            active_token.encode("utf-8"),
+            client_nonce.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+    else:
+        payload["instance_proof"] = None
+    return payload
 
 
 @app.get("/api/ecosystem/doctor")
@@ -2718,7 +2837,7 @@ def _resolve_webui_dir() -> Path | None:
 
 @app.get("/", include_in_schema=False)
 def serve_workstation_index() -> Any:
-    """Serves the bundled production React Workstation UI at `/`."""
+    """Serves the bundled production React Workstation UI at `/` with HttpOnly SameSite=Strict session bootstrap."""
     from fastapi.responses import FileResponse
 
     webui_dir = _resolve_webui_dir()
@@ -2728,7 +2847,17 @@ def serve_workstation_index() -> Any:
             "status": "ok",
             "message": "Production WebUI bundle not built. Run 'npm run build' in frontend/ or install an official release wheel.",
         }
-    return FileResponse(webui_dir / "index.html", media_type="text/html; charset=utf-8")
+    resp = FileResponse(webui_dir / "index.html", media_type="text/html; charset=utf-8")
+    active_token = _get_active_api_token()
+    if active_token:
+        resp.set_cookie(
+            key=_SESSION_COOKIE_NAME,
+            value=active_token,
+            httponly=True,
+            samesite="strict",
+            path="/",
+        )
+    return resp
 
 
 @app.get("/assets/{asset_path:path}", include_in_schema=False)
