@@ -1894,6 +1894,8 @@ class RepoDNAMCPServer:
                 dispatch_workspace_tool(
                     "repodna_workspace_overview",
                     {"manifest_path": manifest_path, "use_incremental_cache": use_incremental_cache},
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
                 ),
                 indent=2,
             )
@@ -1907,6 +1909,8 @@ class RepoDNAMCPServer:
                 dispatch_workspace_tool(
                     "repodna_workspace_dependencies",
                     {"manifest_path": manifest_path, "verified_only": verified_only},
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
                 ),
                 indent=2,
             )
@@ -1917,7 +1921,12 @@ class RepoDNAMCPServer:
         )
         def _mcp_workspace_contracts(manifest_path: str) -> str:
             return json.dumps(
-                dispatch_workspace_tool("repodna_workspace_contracts", {"manifest_path": manifest_path}),
+                dispatch_workspace_tool(
+                    "repodna_workspace_contracts",
+                    {"manifest_path": manifest_path},
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
+                ),
                 indent=2,
             )
 
@@ -1938,6 +1947,8 @@ class RepoDNAMCPServer:
                         "changed_alias": changed_alias,
                         "changed_targets": changed_targets or [],
                     },
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
                 ),
                 indent=2,
             )
@@ -1951,6 +1962,8 @@ class RepoDNAMCPServer:
                 dispatch_workspace_tool(
                     "repodna_workspace_context",
                     {"manifest_path": manifest_path, "task": task, "token_budget": token_budget},
+                    authorized_roots=self.allowed_roots,
+                    require_authorized_roots=True,
                 ),
                 indent=2,
             )
@@ -1969,13 +1982,14 @@ class RepoDNAMCPServer:
     # -------------------------------------------------------------------------
     def _get_agent_service(self, target: str, force: bool = False) -> AgentIntelligenceService:
         resolved, source_type = self._resolve_target(target)
-        analysis = self.get_analysis(target, force=force)
-        indexer = self._get_or_create_indexer(target, analysis)
+        canonical_target = str(resolved)
+        analysis = self.get_analysis(canonical_target, force=force)
+        indexer = self._get_or_create_indexer(canonical_target, analysis)
         repo_root = resolved if isinstance(resolved, Path) and source_type == SourceType.LOCAL else None
         q_report: QualityReport | None = None
         if repo_root is not None:
             try:
-                q_report, _, _ = self._run_quality_for_target(target)
+                q_report, _, _ = self._run_quality_for_target(canonical_target)
             except Exception:
                 q_report = None
         return AgentIntelligenceService(
@@ -3072,7 +3086,15 @@ class RepoDNAMCPServer:
                 content = self.tool_agent_capabilities()
 
             elif name in WORKSPACE_MCP_TOOL_NAMES:
-                content = json.dumps(dispatch_workspace_tool(name, arguments), indent=2)
+                content = json.dumps(
+                    dispatch_workspace_tool(
+                        name,
+                        arguments,
+                        authorized_roots=self.allowed_roots,
+                        require_authorized_roots=True,
+                    ),
+                    indent=2,
+                )
 
             else:
                 return {
@@ -3093,10 +3115,12 @@ class RepoDNAMCPServer:
                 ],
             }
         except Exception as exc:
-            _log(f"Error in tool '{name}': {exc}")
+            code = getattr(exc, "code", None)
+            prefix = f"[{code}] " if isinstance(code, str) and code else ""
+            _log(f"Error in tool '{name}': {prefix}{exc}")
             return {
                 "isError": True,
-                "content": [{"type": "text", "text": f"Error executing {name}: {exc}"}],
+                "content": [{"type": "text", "text": f"Error executing {name}: {prefix}{exc}"}],
             }
 
     def handle_request(self, request: dict[str, Any]) -> dict[str, Any] | None:

@@ -6,6 +6,7 @@ Strictly read-only: never modifies manifests, never adds/removes repositories, n
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from repodna.workspace.context import compile_workspace_context
@@ -121,15 +122,32 @@ def get_workspace_tool_schemas() -> list[dict[str, Any]]:
     ]
 
 
-def dispatch_workspace_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Executes one of the 5 read-only workspace MCP tools."""
-    manifest_path = str(arguments.get("manifest_path", "")).strip()
-    if not manifest_path:
+def dispatch_workspace_tool(
+    name: str,
+    arguments: dict[str, Any],
+    *,
+    authorized_roots: list[Path] | None = None,
+    require_authorized_roots: bool = True,
+) -> dict[str, Any]:
+    """Executes one of the 5 read-only workspace MCP tools with strict authorized-root containment."""
+    manifest_path_str = str(arguments.get("manifest_path", "")).strip()
+    if not manifest_path_str:
         raise ValueError("manifest_path is required.")
+
+    raw_mp = Path(manifest_path_str)
+    if not raw_mp.is_absolute() and authorized_roots:
+        manifest_path: Path | str = authorized_roots[0] / raw_mp
+    else:
+        manifest_path = raw_mp
 
     orch = get_workspace_orchestrator()
     use_cache = bool(arguments.get("use_incremental_cache", True))
-    result = orch.analyze_manifest_file(manifest_path, use_incremental_cache=use_cache)
+    result = orch.analyze_manifest_file(
+        manifest_path,
+        authorized_roots=authorized_roots,
+        require_authorized_roots=require_authorized_roots,
+        use_incremental_cache=use_cache,
+    )
 
     if name == "repodna_workspace_overview":
         return {
