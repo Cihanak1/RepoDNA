@@ -36,6 +36,7 @@ import { Launchpad } from './components/Launchpad';
 import { LiveWorkstationView } from './components/LiveWorkstationView';
 import { CodeQualityWorkstationView } from './components/CodeQualityWorkstationView';
 import { AgentIntelligenceWorkstationView } from './components/AgentIntelligenceWorkstationView';
+import { WorkspaceIntelligenceView } from './components/WorkspaceIntelligenceView';
 import { OnboardingTour } from './components/OnboardingTour';
 import { PanelResizer } from './components/PanelResizer';
 import { PassportViewer } from './components/PassportViewer';
@@ -115,6 +116,7 @@ export const App: React.FC = () => {
     | 'live'
     | 'quality'
     | 'agent'
+    | 'workspace'
     | 'intelligence'
     | 'report'
     | 'guardian'
@@ -1131,6 +1133,8 @@ export const App: React.FC = () => {
             workstationMode={workstationMode}
             onInspectModuleInStudio={handleSelectFileFromReport}
           />
+        ) : activeTab === 'workspace' ? (
+          <WorkspaceIntelligenceView />
         ) : activeTab === 'advisor' ? (
           <RefactoringAdvisorView
             result={result}
