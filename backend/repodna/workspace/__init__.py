@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from repodna.workspace.compatibility import compare_contracts
+from repodna.workspace.context import compile_workspace_context
+from repodna.workspace.contracts import discover_repository_contracts, parse_openapi_file
+from repodna.workspace.federation import FederatedWorkspaceOrchestrator, get_workspace_orchestrator
 from repodna.workspace.identity import (
     build_workspace_snapshot,
     check_workspace_freshness,
@@ -10,6 +14,7 @@ from repodna.workspace.identity import (
     normalize_canonical_path,
     sanitize_remote_url,
 )
+from repodna.workspace.impact import compute_workspace_impact
 from repodna.workspace.manifest import (
     add_repository_to_manifest,
     compute_manifest_fingerprint,
@@ -56,6 +61,10 @@ from repodna.workspace.models import (
     WorkspaceTopologyGraph,
     WorkspaceValidationError,
 )
+from repodna.workspace.packages import evaluate_version_constraints, extract_repository_packages
+from repodna.workspace.policies import evaluate_workspace_policies
+from repodna.workspace.services import discover_repository_services
+from repodna.workspace.topology import build_workspace_topology, resolve_cross_repository_edges
 
 __all__ = [
     "WORKSPACE_SCHEMA_VERSION",
@@ -66,6 +75,7 @@ __all__ = [
     "CrossRepoEdgeKind",
     "CrossRepositoryEdge",
     "EndpointIdentity",
+    "FederatedWorkspaceOrchestrator",
     "ImpactLevel",
     "PackageDependencyDecl",
     "PackageIdentity",
@@ -95,14 +105,26 @@ __all__ = [
     "WorkspaceValidationError",
     "add_repository_to_manifest",
     "build_workspace_snapshot",
+    "build_workspace_topology",
     "check_workspace_freshness",
+    "compare_contracts",
+    "compile_workspace_context",
     "compute_canonical_repository_id",
     "compute_manifest_fingerprint",
     "compute_policies_fingerprint",
+    "compute_workspace_impact",
     "detect_git_metadata",
+    "discover_repository_contracts",
+    "discover_repository_services",
+    "evaluate_version_constraints",
+    "evaluate_workspace_policies",
+    "extract_repository_packages",
+    "get_workspace_orchestrator",
     "load_and_validate_workspace_manifest",
     "normalize_canonical_path",
+    "parse_openapi_file",
     "remove_repository_from_manifest",
+    "resolve_cross_repository_edges",
     "resolve_member_path",
     "sanitize_remote_url",
     "save_workspace_manifest",
