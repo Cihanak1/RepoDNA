@@ -11,12 +11,14 @@ venv/
 dist/
 build/
 
-# Node / Frontend
+# Node / Frontend / Extensions
 node_modules/
 frontend/dist/
 frontend/coverage/
 frontend/playwright-report/
 frontend/test-results/
+extensions/vscode/dist/
+*.vsix
 playwright-report/
 test-results/
 *.tsbuildinfo

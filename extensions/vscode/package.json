@@ -1,0 +1,139 @@
+{
+  "name": "repodna-vscode",
+  "displayName": "RepoDNA",
+  "description": "Local-first repository architecture and code intelligence.",
+  "version": "0.12.0",
+  "publisher": "repodna-dev",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Cihanak1/RepoDNA.git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Linters",
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "architecture",
+    "static-analysis",
+    "dependency-graph",
+    "code-quality",
+    "ai-agent",
+    "local-first"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "RepoDNA disables backend process startup, live monitoring, and workspace configuration overrides in Restricted Mode.",
+      "restrictedConfigurations": [
+        "repodna.pythonPath",
+        "repodna.backendUrl",
+        "repodna.autoStartBackend"
+      ]
+    }
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:repodna.overview",
+    "onView:repodna.architecture",
+    "onView:repodna.quality",
+    "onView:repodna.live",
+    "onView:repodna.agent",
+    "onView:repodna.status",
+    "onCommand:repodna.analyzeWorkspace",
+    "onCommand:repodna.refreshAnalysis",
+    "onCommand:repodna.openArchitecture",
+    "onCommand:repodna.showQualityFindings",
+    "onCommand:repodna.startLiveMonitoring",
+    "onCommand:repodna.pauseLiveMonitoring",
+    "onCommand:repodna.stopLiveMonitoring",
+    "onCommand:repodna.generateTaskContext",
+    "onCommand:repodna.inspectChangeImpact",
+    "onCommand:repodna.verifyChanges",
+    "onCommand:repodna.openWorkstation",
+    "onCommand:repodna.doctor",
+    "workspaceContains:.repodna/architecture.yml"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "repodna",
+          "title": "RepoDNA",
+          "icon": "media/repodna-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "repodna": [
+        { "id": "repodna.overview", "name": "Repository Overview" },
+        { "id": "repodna.architecture", "name": "Architecture" },
+        { "id": "repodna.quality", "name": "Quality Findings" },
+        { "id": "repodna.live", "name": "Live Changes" },
+        { "id": "repodna.agent", "name": "Agent Context" },
+        { "id": "repodna.status", "name": "Analysis Status" }
+      ]
+    },
+    "commands": [
+      { "command": "repodna.analyzeWorkspace", "title": "RepoDNA: Analyze Workspace" },
+      { "command": "repodna.refreshAnalysis", "title": "RepoDNA: Refresh Analysis" },
+      { "command": "repodna.openArchitecture", "title": "RepoDNA: Open Architecture" },
+      { "command": "repodna.showQualityFindings", "title": "RepoDNA: Show Quality Findings" },
+      { "command": "repodna.startLiveMonitoring", "title": "RepoDNA: Start Live Monitoring" },
+      { "command": "repodna.pauseLiveMonitoring", "title": "RepoDNA: Pause Live Monitoring" },
+      { "command": "repodna.stopLiveMonitoring", "title": "RepoDNA: Stop Live Monitoring" },
+      { "command": "repodna.generateTaskContext", "title": "RepoDNA: Generate Task Context" },
+      { "command": "repodna.inspectChangeImpact", "title": "RepoDNA: Inspect Change Impact" },
+      { "command": "repodna.verifyChanges", "title": "RepoDNA: Verify Changes" },
+      { "command": "repodna.openWorkstation", "title": "RepoDNA: Open Workstation" },
+      { "command": "repodna.doctor", "title": "RepoDNA: Doctor" }
+    ],
+    "configuration": {
+      "title": "RepoDNA",
+      "properties": {
+        "repodna.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Explicit Python executable path with RepoDNA installed (leave empty for auto-discovery)."
+        },
+        "repodna.backendUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Optional user-managed loopback RepoDNA backend URL (e.g. http://127.0.0.1:8000)."
+        },
+        "repodna.autoStartBackend": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow RepoDNA to spawn and supervise a local loopback backend process in trusted workspaces."
+        },
+        "repodna.defaultTokenBudget": {
+          "type": "number",
+          "default": 2048,
+          "minimum": 256,
+          "maximum": 16384,
+          "description": "Default token budget for RepoDNA AI Agent Context packs."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "typecheck": "tsc --noEmit -p ./",
+    "test": "vitest run",
+    "package": "vsce package --no-dependencies -o repodna-0.12.0.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.3.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.2.0"
+  }
+}

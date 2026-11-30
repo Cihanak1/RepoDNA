@@ -1,0 +1,243 @@
+import { ChildProcess, spawn } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as net from 'node:net';
+import * as path from 'node:path';
+import { CLIENT_PROTOCOL_VERSION, EcosystemHandshake } from './types';
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+export function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export function redactLogLine(line: string): string {
+  return line
+    .replace(/\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g, '[REDACTED_TOKEN]')
+    .replace(/\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_API_KEY]')
+    .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED_AWS_KEY]');
+}
+
+export function discoverPythonExecutable(
+  explicitPythonPath: string,
+  workspaceRoot?: string
+): string {
+  const cleaned = explicitPythonPath.trim();
+  if (cleaned) {
+    return cleaned;
+  }
+  if (workspaceRoot) {
+    const candidates =
+      process.platform === 'win32'
+        ? [
+            path.join(workspaceRoot, '.venv', 'Scripts', 'python.exe'),
+            path.join(workspaceRoot, 'venv', 'Scripts', 'python.exe'),
+          ]
+        : [
+            path.join(workspaceRoot, '.venv', 'bin', 'python'),
+            path.join(workspaceRoot, 'venv', 'bin', 'python'),
+          ];
+    for (const cand of candidates) {
+      if (fs.existsSync(cand)) {
+        return cand;
+      }
+    }
+  }
+  return process.platform === 'win32' ? 'python' : 'python3';
+}
+
+export async function findFreeLoopbackPort(): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        server.close(() => reject(new Error('Unable to allocate loopback port')));
+        return;
+      }
+      const port = addr.port;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+export async function verifyBackendHandshake(
+  baseUrl: string,
+  timeoutMs: number = 3000
+): Promise<EcosystemHandshake> {
+  if (!isLoopbackUrl(baseUrl)) {
+    throw new Error(`Refusing to connect to non-loopback backend URL: ${baseUrl}`);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(
+      `${baseUrl.replace(/\/$/, '')}/api/ecosystem/handshake?client_protocol=${encodeURIComponent(CLIENT_PROTOCOL_VERSION)}`,
+      { signal: controller.signal }
+    );
+    if (!resp.ok) {
+      throw new Error(`Handshake endpoint returned HTTP ${resp.status}`);
+    }
+    const data = (await resp.json()) as EcosystemHandshake;
+    if (data.service !== 'repodna-backend') {
+      throw new Error(`Port impersonation rejected: service='${String(data.service)}' is not repodna-backend`);
+    }
+    if (!data.compatible) {
+      throw new Error(data.compatibility_message || 'Incompatible RepoDNA backend protocol version');
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export class BackendManager {
+  private ownedProcess: ChildProcess | null = null;
+  private activeUrl: string | null = null;
+  private activeHandshake: EcosystemHandshake | null = null;
+  private readonly logFn: (msg: string) => void;
+
+  constructor(logFn: (msg: string) => void) {
+    this.logFn = logFn;
+  }
+
+  public get url(): string | null {
+    return this.activeUrl;
+  }
+
+  public get handshake(): EcosystemHandshake | null {
+    return this.activeHandshake;
+  }
+
+  public isOwnedProcessRunning(): boolean {
+    return this.ownedProcess !== null && this.ownedProcess.exitCode === null;
+  }
+
+  /**
+   * Ensures a verified loopback RepoDNA backend is available.
+   * Refuses to spawn or connect automatically in untrusted workspaces.
+   */
+  public async ensureConnected(options: {
+    isWorkspaceTrusted: boolean;
+    configuredBackendUrl: string;
+    configuredPythonPath: string;
+    autoStartBackend: boolean;
+    workspaceRoot?: string;
+    startupTimeoutMs?: number;
+  }): Promise<{ url: string; handshake: EcosystemHandshake; owned: boolean }> {
+    if (!options.isWorkspaceTrusted) {
+      throw new Error(
+        'Workspace is in Restricted Mode (Untrusted). RepoDNA will not start a backend process or analyze files until workspace trust is granted.'
+      );
+    }
+
+    // 1. Reuse existing verified connection
+    if (this.activeUrl) {
+      try {
+        const hs = await verifyBackendHandshake(this.activeUrl, 2000);
+        this.activeHandshake = hs;
+        return { url: this.activeUrl, handshake: hs, owned: this.isOwnedProcessRunning() };
+      } catch {
+        this.activeUrl = null;
+        this.activeHandshake = null;
+      }
+    }
+
+    // 2. Try user-configured loopback backend URL (never owned by extension)
+    const cfgUrl = options.configuredBackendUrl.trim();
+    if (cfgUrl) {
+      const hs = await verifyBackendHandshake(cfgUrl, 3000);
+      this.activeUrl = cfgUrl.replace(/\/$/, '');
+      this.activeHandshake = hs;
+      this.logFn(`Connected to user-managed RepoDNA backend at ${this.activeUrl} (v${hs.product_version})`);
+      return { url: this.activeUrl, handshake: hs, owned: false };
+    }
+
+    if (!options.autoStartBackend) {
+      throw new Error(
+        'No RepoDNA backend URL configured and repodna.autoStartBackend is disabled.'
+      );
+    }
+
+    // 3. Spawn extension-owned local loopback backend with shell: false (prevents shell injection)
+    const pythonExec = discoverPythonExecutable(options.configuredPythonPath, options.workspaceRoot);
+    const port = await findFreeLoopbackPort();
+    const candidateUrl = `http://127.0.0.1:${port}`;
+    this.logFn(`Starting local RepoDNA backend on ${candidateUrl} using '${pythonExec}'`);
+
+    const child = spawn(
+      pythonExec,
+      ['-m', 'uvicorn', 'repodna.api.app:app', '--host', '127.0.0.1', '--port', String(port)],
+      {
+        shell: false,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
+
+    child.stdout?.on('data', (buf: Buffer) => {
+      this.logFn(`[backend] ${redactLogLine(buf.toString('utf8').trim())}`);
+    });
+    child.stderr?.on('data', (buf: Buffer) => {
+      this.logFn(`[backend] ${redactLogLine(buf.toString('utf8').trim())}`);
+    });
+    child.on('exit', (code) => {
+      this.logFn(`Owned RepoDNA backend exited with code ${String(code)}`);
+      if (this.ownedProcess === child) {
+        this.ownedProcess = null;
+        this.activeUrl = null;
+        this.activeHandshake = null;
+      }
+    });
+
+    this.ownedProcess = child;
+
+    const deadline = Date.now() + (options.startupTimeoutMs ?? 15000);
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) {
+        this.ownedProcess = null;
+        throw new Error(
+          `RepoDNA backend failed to start (exit code ${child.exitCode}). Ensure 'repodna' is installed in '${pythonExec}' (pip install repodna).`
+        );
+      }
+      try {
+        const hs = await verifyBackendHandshake(candidateUrl, 1200);
+        this.activeUrl = candidateUrl;
+        this.activeHandshake = hs;
+        return { url: candidateUrl, handshake: hs, owned: true };
+      } catch {
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    }
+
+    this.dispose();
+    throw new Error(`Timed out waiting for RepoDNA backend startup on ${candidateUrl}`);
+  }
+
+  /**
+   * Terminates ONLY the child process owned by this extension instance.
+   * Never terminates external user-managed backends.
+   */
+  public dispose(): void {
+    if (this.ownedProcess && this.ownedProcess.exitCode === null) {
+      this.logFn(`Stopping extension-owned RepoDNA backend (PID ${String(this.ownedProcess.pid)})`);
+      try {
+        this.ownedProcess.kill();
+      } catch {
+        // Ignore already-exited process errors
+      }
+    }
+    this.ownedProcess = null;
+    this.activeUrl = null;
+    this.activeHandshake = null;
+  }
+}
