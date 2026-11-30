@@ -205,4 +205,61 @@ describe('VS Code Extension — Multi-Repository & Host Lifecycle Verification',
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('rejects HTTP redirects and unauthenticated fake backend handshakes (SEC-05 & SEC-13)', async () => {
+    const crypto = await import('node:crypto');
+    const expectedToken = 'test-spawned-hmac-secret-token';
+
+    const redirectServer = http.createServer((_req, res) => {
+      res.writeHead(302, { Location: 'http://169.254.169.254/latest/meta-data/' });
+      res.end();
+    });
+    await new Promise<void>((resolve) => redirectServer.listen(0, '127.0.0.1', () => resolve()));
+    const rAddr = redirectServer.address();
+    const rPort = typeof rAddr === 'object' && rAddr ? rAddr.port : 0;
+
+    const fakeServer = http.createServer((req, res) => {
+      const urlObj = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const nonce = urlObj.searchParams.get('client_nonce') ?? '';
+      const mode = urlObj.searchParams.get('mode') ?? 'fake';
+      const proof =
+        mode === 'valid'
+          ? crypto.createHmac('sha256', expectedToken).update(nonce).digest('hex')
+          : '0000000000000000000000000000000000000000000000000000000000000000';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          service: 'repodna-backend',
+          product_version: '1.0.1',
+          protocol_version: '1.0',
+          min_protocol_version: '1.0',
+          compatible: true,
+          compatibility_message: 'Compatible',
+          read_only: true,
+          local_first: true,
+          zero_execution: true,
+          mcp_tool_count: 47,
+          auth_required: true,
+          instance_proof: proof,
+          capabilities: {},
+        })
+      );
+    });
+    await new Promise<void>((resolve) => fakeServer.listen(0, '127.0.0.1', () => resolve()));
+    const fAddr = fakeServer.address();
+    const fPort = typeof fAddr === 'object' && fAddr ? fAddr.port : 0;
+
+    try {
+      const { verifyBackendHandshake } = await import('../backend');
+      // SEC-13: Redirect to non-loopback metadata IP must be rejected
+      await expect(verifyBackendHandshake(`http://127.0.0.1:${rPort}`, 2000)).rejects.toThrow();
+      // SEC-05: Fake backend returning wrong instance_proof must be rejected when expectedToken is given
+      await expect(
+        verifyBackendHandshake(`http://127.0.0.1:${fPort}`, 2000, expectedToken)
+      ).rejects.toThrow(/instance authentication proof mismatch/i);
+    } finally {
+      await new Promise<void>((resolve) => redirectServer.close(() => resolve()));
+      await new Promise<void>((resolve) => fakeServer.close(() => resolve()));
+    }
+  });
 });

@@ -1,4 +1,5 @@
 import { ChildProcess, spawn } from 'node:child_process';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
@@ -72,17 +73,19 @@ export async function findFreeLoopbackPort(): Promise<number> {
 
 export async function verifyBackendHandshake(
   baseUrl: string,
-  timeoutMs: number = 3000
+  timeoutMs: number = 3000,
+  expectedToken?: string
 ): Promise<EcosystemHandshake> {
   if (!isLoopbackUrl(baseUrl)) {
     throw new Error(`Refusing to connect to non-loopback backend URL: ${baseUrl}`);
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const clientNonce = crypto.randomBytes(16).toString('hex');
   try {
     const resp = await fetch(
-      `${baseUrl.replace(/\/$/, '')}/api/ecosystem/handshake?client_protocol=${encodeURIComponent(CLIENT_PROTOCOL_VERSION)}`,
-      { signal: controller.signal }
+      `${baseUrl.replace(/\/$/, '')}/api/ecosystem/handshake?client_protocol=${encodeURIComponent(CLIENT_PROTOCOL_VERSION)}&client_nonce=${encodeURIComponent(clientNonce)}`,
+      { signal: controller.signal, redirect: 'error' }
     );
     if (!resp.ok) {
       throw new Error(`Handshake endpoint returned HTTP ${resp.status}`);
@@ -94,6 +97,21 @@ export async function verifyBackendHandshake(
     if (!data.compatible) {
       throw new Error(data.compatibility_message || 'Incompatible RepoDNA backend protocol version');
     }
+    if (expectedToken) {
+      const expectedProof = crypto
+        .createHmac('sha256', expectedToken)
+        .update(clientNonce)
+        .digest('hex');
+      const actualProof = typeof data.instance_proof === 'string' ? data.instance_proof : '';
+      const expectedBuf = Buffer.from(expectedProof, 'utf8');
+      const actualBuf = Buffer.from(actualProof, 'utf8');
+      if (
+        expectedBuf.length !== actualBuf.length ||
+        !crypto.timingSafeEqual(expectedBuf, actualBuf)
+      ) {
+        throw new Error('Backend instance authentication proof mismatch (possible port takeover rejected).');
+      }
+    }
     return data;
   } finally {
     clearTimeout(timer);
@@ -104,6 +122,7 @@ export class BackendManager {
   private ownedProcess: ChildProcess | null = null;
   private activeUrl: string | null = null;
   private activeHandshake: EcosystemHandshake | null = null;
+  private sessionToken: string | null = null;
   private readonly logFn: (msg: string) => void;
 
   constructor(logFn: (msg: string) => void) {
@@ -116,6 +135,32 @@ export class BackendManager {
 
   public get handshake(): EcosystemHandshake | null {
     return this.activeHandshake;
+  }
+
+  public getAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+    const headers: Record<string, string> = { ...(extra ?? {}) };
+    if (this.sessionToken) {
+      headers['Authorization'] = `Bearer ${this.sessionToken}`;
+    }
+    return headers;
+  }
+
+  public async authorizedFetch(urlOrPath: string, init: RequestInit = {}): Promise<Response> {
+    const fullUrl = urlOrPath.startsWith('http://') || urlOrPath.startsWith('https://')
+      ? urlOrPath
+      : `${(this.activeUrl ?? '').replace(/\/$/, '')}${urlOrPath}`;
+    if (!isLoopbackUrl(fullUrl)) {
+      throw new Error(`Refusing to send request to non-loopback URL: ${fullUrl}`);
+    }
+    const mergedHeaders = new Headers(init.headers);
+    if (this.sessionToken) {
+      mergedHeaders.set('Authorization', `Bearer ${this.sessionToken}`);
+    }
+    return fetch(fullUrl, {
+      ...init,
+      headers: mergedHeaders,
+      redirect: 'error',
+    });
   }
 
   public isOwnedProcessRunning(): boolean {
@@ -168,10 +213,11 @@ export class BackendManager {
       );
     }
 
-    // 3. Spawn extension-owned local loopback backend with shell: false (prevents shell injection)
+    // 3. Spawn extension-owned local loopback backend with shell: false & per-launch HMAC token in env
     const pythonExec = discoverPythonExecutable(options.configuredPythonPath, options.workspaceRoot);
     const port = await findFreeLoopbackPort();
     const candidateUrl = `http://127.0.0.1:${port}`;
+    const ephemeralToken = crypto.randomBytes(32).toString('base64url');
     this.logFn(`Starting local RepoDNA backend on ${candidateUrl} using '${pythonExec}'`);
 
     const child = spawn(
@@ -181,6 +227,10 @@ export class BackendManager {
         shell: false,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          REPODNA_API_TOKEN: ephemeralToken,
+        },
       }
     );
 
@@ -210,9 +260,10 @@ export class BackendManager {
         );
       }
       try {
-        const hs = await verifyBackendHandshake(candidateUrl, 1200);
+        const hs = await verifyBackendHandshake(candidateUrl, 1200, ephemeralToken);
         this.activeUrl = candidateUrl;
         this.activeHandshake = hs;
+        this.sessionToken = ephemeralToken;
         return { url: candidateUrl, handshake: hs, owned: true };
       } catch {
         await new Promise((r) => setTimeout(r, 300));
@@ -239,6 +290,7 @@ export class BackendManager {
     this.ownedProcess = null;
     this.activeUrl = null;
     this.activeHandshake = null;
+    this.sessionToken = null;
   }
 
   /**
@@ -252,7 +304,7 @@ export class BackendManager {
     if (!this.activeUrl) {
       throw new Error('RepoDNA backend is not connected.');
     }
-    const resp = await fetch(`${this.activeUrl}/api/workspaces/analyze`, {
+    const resp = await this.authorizedFetch(`${this.activeUrl}/api/workspaces/analyze`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -276,7 +328,7 @@ export class BackendManager {
     if (!this.activeUrl) {
       throw new Error('RepoDNA backend is not connected.');
     }
-    const resp = await fetch(`${this.activeUrl}/api/workspaces/impact`, {
+    const resp = await this.authorizedFetch(`${this.activeUrl}/api/workspaces/impact`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

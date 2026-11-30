@@ -160,7 +160,7 @@ export function openArchitectureWebview(
     vscodeApi.ViewColumn.One,
     {
       enableScripts: true,
-      localResourceRoots: [extensionUri],
+      localResourceRoots: [],
     }
   );
   const nonce = generateNonce();

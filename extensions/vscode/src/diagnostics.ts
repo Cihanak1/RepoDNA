@@ -16,11 +16,21 @@ export function resolveSafeWorkspacePath(workspaceRoot: string, relativePath: st
   if (cleaned.split('/').includes('..')) {
     return null;
   }
-  const rootResolved = path.resolve(workspaceRoot);
+  const rootResolved = fs.existsSync(workspaceRoot)
+    ? fs.realpathSync(workspaceRoot)
+    : path.resolve(workspaceRoot);
   const fullPath = path.resolve(rootResolved, cleaned);
   const rel = path.relative(rootResolved, fullPath);
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     return null;
+  }
+  if (fs.existsSync(fullPath)) {
+    const realFull = fs.realpathSync(fullPath);
+    const realRel = path.relative(rootResolved, realFull);
+    if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+      return null;
+    }
+    return realFull;
   }
   return fullPath;
 }
