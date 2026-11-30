@@ -16,7 +16,7 @@ LABEL org.opencontainers.image.title="RepoDNA" \
       org.opencontainers.image.description="Local-first, zero-execution repository architecture, quality, and AI agent intelligence platform." \
       org.opencontainers.image.source="https://github.com/Cihanak1/RepoDNA" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="0.13.0"
+      org.opencontainers.image.version="0.14.0"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
