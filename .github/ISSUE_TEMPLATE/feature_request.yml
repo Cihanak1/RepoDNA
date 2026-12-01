@@ -1,0 +1,41 @@
+name: Feature Request
+description: Propose an improvement to RepoDNA's analysis, MCP tools, Workstation UI, or integrations.
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        RepoDNA is **local-first** and enforces **zero execution of analyzed target repository code**. Please keep these boundaries in mind when proposing new capabilities.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What workflow or developer problem does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the desired CLI flag, MCP tool, UI view, or analysis signal.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Have you tried any workarounds or alternative designs?
+
+  - type: checkboxes
+    id: guardrails
+    attributes:
+      label: Architectural alignment
+      options:
+        - label: This proposal does not require executing target repository code or build scripts.
+          required: false
+        - label: This proposal works locally without requiring external cloud APIs.
+          required: false

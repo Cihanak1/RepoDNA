@@ -1,0 +1,37 @@
+{
+  "collected_at_utc": "2026-12-01T13:52:14.764778+00:00",
+  "github": {
+    "repository": "Cihanak1/RepoDNA",
+    "stars": 0,
+    "forks": 0,
+    "watchers": 0,
+    "open_issues": 0,
+    "repo_error": null,
+    "traffic_14d_views": 19,
+    "traffic_14d_unique_visitors": 3,
+    "traffic_views_error": null,
+    "traffic_14d_clones": 542,
+    "traffic_14d_unique_cloners": 73,
+    "traffic_clones_error": null,
+    "top_referrers": [],
+    "referrers_error": null
+  },
+  "pypi": {
+    "package": "repodna-engine",
+    "latest_version": "1.0.1",
+    "meta_error": null,
+    "downloads_last_day": 79,
+    "downloads_last_week": 79,
+    "downloads_last_month": 79,
+    "stats_error": null
+  },
+  "vscode_marketplace": {
+    "extension": "Cihanak1.repodna-vscode",
+    "latest_version": "1.0.1",
+    "installs": null,
+    "downloads": 19,
+    "average_rating": null,
+    "rating_count": null,
+    "error": null
+  }
+}

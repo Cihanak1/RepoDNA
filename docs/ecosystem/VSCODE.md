@@ -1,6 +1,24 @@
 # RepoDNA VS Code Extension (`extensions/vscode/`)
 
-The RepoDNA VS Code extension (`repodna-dev.repodna-vscode`) brings architecture health, quality diagnostics, live change tracking, declarative plugin findings, and AI agent context directly into VS Code.
+The RepoDNA VS Code extension (`Cihanak1.repodna-vscode`) brings architecture health, quality diagnostics, live change tracking, declarative plugin findings, and AI agent context directly into VS Code.
+
+## Marketplace Status (Verified)
+
+- **VS Code Marketplace**: **PUBLISHED** (`v1.0.1`) — https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode
+- **Open VSX Registry**: `NOT PUBLISHED` (not yet published; VSIX artifact is also attached to GitHub Releases).
+
+Install directly from the VS Code Marketplace:
+
+```bash
+code --install-extension Cihanak1.repodna-vscode
+```
+
+Ensure the local Python engine is installed:
+
+```bash
+pip install repodna-engine
+repodna doctor
+```
 
 ## Capabilities
 
@@ -11,7 +29,7 @@ The RepoDNA VS Code extension (`repodna-dev.repodna-vscode`) brings architecture
 - **CSP-Hardened Architecture Webview**: `src/webview.ts` generates a cryptographically random 128-bit nonce per render, enforces `default-src 'none'; script-src 'nonce-...'`, and escapes all repository identifiers against XSS.
 - **Workspace Trust (`limited`)**: Never auto-spawns backend processes or executes workspace-configured binaries in untrusted workspaces.
 
-## Local Build & Clean-Profile Installation
+## Local Build & Development
 
 ```bash
 cd extensions/vscode
@@ -19,11 +37,4 @@ npm ci
 npm run compile
 npm test
 npm run package
-code --install-extension repodna-0.12.0.vsix
 ```
-
-## Marketplace Status
-
-- **VS Code Marketplace**: `NOT PUBLISHED` (no external Marketplace publisher PAT configured in this environment).
-- **Open VSX**: `NOT PUBLISHED` (no external Open VSX token configured).
-- **Installable Artifact**: `repodna-0.12.0.vsix` is built, verified in a clean isolated VS Code profile (`1.145.2`), and attached to the GitHub Release with SHA-256 checksums.

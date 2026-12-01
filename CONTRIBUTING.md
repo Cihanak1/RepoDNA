@@ -1,6 +1,12 @@
 # Contributing to RepoDNA
 
-Thank you for your interest in contributing to **RepoDNA**.
+Thank you for your interest in contributing to **RepoDNA**. Whether you are fixing a bug, improving documentation, adding a declarative rule pack, or sharpening AST analysis, this guide covers everything you need to get started.
+
+## Where to Start
+
+- Browse [`docs/GOOD-FIRST-ISSUES.md`](./docs/GOOD-FIRST-ISSUES.md) for scoped starter tasks.
+- Use our structured issue forms when reporting a [Bug Report](https://github.com/Cihanak1/RepoDNA/issues/new?template=bug_report.yml) or proposing a [Feature Request](https://github.com/Cihanak1/RepoDNA/issues/new?template=feature_request.yml).
+- For security vulnerabilities, report privately via [GitHub Security Advisories](https://github.com/Cihanak1/RepoDNA/security/advisories/new) — see [`SECURITY.md`](./SECURITY.md).
 
 ## Development Setup
 
@@ -22,22 +28,24 @@ cd extensions/vscode && npm ci && cd ..
 
 ## Verification Commands
 
+Run the relevant checks before opening a pull request:
+
 ```bash
-# Backend lint, types, and tests
+# Backend lint, static typing, and tests
 python -m ruff check backend
 python -m mypy backend
 python -m pytest -q
 
-# Frontend checks and tests
+# Frontend typecheck, lint, tests, and production build
 cd frontend && npm run typecheck && npm run lint && npm test -- --run && npm run build
 
-# VS Code extension checks
+# VS Code extension compile and tests
 cd extensions/vscode && npm run compile && npm test
 ```
 
-## Engineering Rules
+## Engineering Invariants
 
-- **Zero Target Code Execution:** Never execute analyzed repository code, build scripts, or tests.
-- **Evidence Over Claims:** Every static finding must cite verifiable AST/file evidence and honestly disclose limitations (`UNKNOWN`, `CANDIDATE`, `INCOMPLETE`).
-- **Pull Requests:** Develop on feature branches (`feat/...`, `fix/...`), keep commits atomic and meaningful, and ensure all CI jobs pass before merge.
-- **Security Issues:** Report privately via GitHub Security Advisories (see [`SECURITY.md`](./SECURITY.md)).
+1. **Zero Target Code Execution:** Never execute analyzed repository code, build scripts, tests, Docker Compose files, or user-supplied Python plugins.
+2. **Evidence Over Claims:** Every static finding must cite verifiable AST/file evidence and honestly disclose analysis boundaries (`UNKNOWN`, `CANDIDATE`, `INCOMPLETE`).
+3. **Local-First by Default:** Core analysis, Workstation UI, and MCP tools must work locally without requiring external cloud APIs or telemetry.
+4. **Pull Requests:** Develop on focused branches (`feat/...`, `fix/...`, `docs/...`), keep commits atomic and meaningful, fill out the PR checklist, and ensure all CI jobs pass before merge.

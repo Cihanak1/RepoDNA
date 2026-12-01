@@ -1,0 +1,76 @@
+name: Bug Report
+description: Report a reproducible defect in RepoDNA CLI, Workstation UI, MCP server, or VS Code extension.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue. For security vulnerabilities, please do **not** open a public issue — follow [`SECURITY.md`](https://github.com/Cihanak1/RepoDNA/blob/main/SECURITY.md) instead.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected component
+      options:
+        - CLI (`repodna`)
+        - Workstation Web UI (`repodna start`)
+        - MCP Server / AI Agent Tools
+        - Static Analysis / Tree-sitter Parsers
+        - Multi-Repository Workspace
+        - VS Code Extension (`Cihanak1.repodna-vscode`)
+        - GitHub Action / Docker
+        - Documentation
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: RepoDNA version
+      description: Run `repodna --version` to verify.
+      placeholder: "1.0.1"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS and Python version
+      placeholder: "Windows 11 / macOS 15 / Ubuntu 24.04 — Python 3.12.10"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the observed behavior clearly and concisely.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction steps
+      description: Commands, flags, or UI steps needed to reproduce the issue.
+      placeholder: |
+        1. Run `repodna analyze . --format json`
+        2. Observe error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostic output (`repodna doctor` / logs)
+      description: Paste relevant logs or `repodna doctor` output (redact any private paths or tokens).
+      render: shell

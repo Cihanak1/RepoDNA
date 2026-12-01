@@ -1,33 +1,37 @@
-# RepoDNA v0.12.0 — Unified Installation Guide
+# RepoDNA — Unified Installation Guide (`v1.0.1`)
 
-## 1. Python Package (GitHub Release Wheel / Source)
+## 1. Python Package & Local Workstation UI (PyPI)
+
+Install `repodna-engine` into a Python 3.12+ virtual environment (includes the full React Workstation UI — no Node.js required):
 
 ```bash
-# From GitHub Release wheel
-pip install repodna-0.12.0-py3-none-any.whl
+pip install repodna-engine
+repodna start --open-browser
+```
 
-# Or from source checkout
-pip install -e ".[dev]"
+Verify installation & ecosystem health:
 
-# Verify installation & ecosystem health
+```bash
 repodna --version
 repodna doctor
 ```
 
-> Note: `repodna` on PyPI is occupied by an unrelated project (`github.com/repodna/repodna`). Install from GitHub Release artifacts or source until PyPI naming is resolved.
+> **Package Naming Note:** `repodna` on PyPI is an unrelated third-party project (`github.com/repodna/repodna`). Always install `repodna-engine`.
 
-## 2. VS Code Extension (VSIX)
+## 2. VS Code Extension (VS Code Marketplace)
+
+Install from the [Visual Studio Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode):
 
 ```bash
-code --install-extension repodna-0.12.0.vsix
+code --install-extension Cihanak1.repodna-vscode
 ```
 
 ## 3. GitHub Actions CI
 
-Reference directly from your repository workflow:
+Reference the fork-safe Composite Action directly in your workflow:
 
 ```yaml
-- uses: Cihanak1/RepoDNA/integrations/github-action@v0.12.0
+- uses: Cihanak1/RepoDNA/integrations/github-action@v1.0.1
   with:
     repository: "."
     profile: "advisory"
@@ -35,17 +39,19 @@ Reference directly from your repository workflow:
     architecture: "true"
 ```
 
-## 4. Docker Container
+## 4. Docker Container (Local Build)
 
 ```bash
-docker build -f docker/Dockerfile -t repodna:0.12.0 .
+docker build -f docker/Dockerfile -t repodna:1.0.1 .
 REPODNA_WORKSPACE_DIR=/path/to/repo docker compose -f docker/docker-compose.yml up
 ```
 
-## 5. AI Agent / MCP Setup
+*(Note: GHCR public container publishing is currently `NOT PUBLISHED`; build locally from `docker/Dockerfile`.)*
+
+## 5. AI Agent / MCP Setup (47 Read-Only Tools)
 
 ```bash
 repodna setup antigravity
 repodna setup codex
-repodna doctor --format json
+repodna mcp --tool-profile minimal
 ```

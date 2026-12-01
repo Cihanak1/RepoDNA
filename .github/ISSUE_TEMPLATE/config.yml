@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/Cihanak1/RepoDNA/security/advisories/new
+    about: Report security issues privately via GitHub Security Advisories.
+  - name: Documentation Hub (EN / TR)
+    url: https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.md
+    about: Browse installation, CLI, MCP, Workstation, and Architecture guides.
+  - name: Good First Issues Guide
+    url: https://github.com/Cihanak1/RepoDNA/blob/main/docs/GOOD-FIRST-ISSUES.md
+    about: Curated starter tasks for first-time contributors.
