@@ -18,7 +18,8 @@ Every public claim in `README.md`, `site/index.html`, `docs/media/social-preview
 | Multi-repo Pallets (`2/2`) & Encode (`1/1`) package edges | **VERIFIED** | `benchmarks/results/v100_real_multi_repo_validation.json` (discloses small-sample Python-only caveat) |
 | Declarative plugin overhead `0.925 ms` median (`0.172%`) | **VERIFIED** | `docs/ecosystem/BENCHMARKS.md` |
 | Zero target code execution & local-first | **VERIFIED** | `SECURITY.md`, `docs/release/THREAT-MODEL.md`, `backend/repodna/security/` |
-| Open VSX / GitHub Actions Marketplace / GHCR | **NOT PUBLISHED (Disclosed)** | HTTP 404 / 401 verified 2026-12-01; honestly marked `Not Published` everywhere |
+| Open VSX / GitHub Actions Marketplace | **NOT PUBLISHED (Verified 404)** | HTTP 404 verified 2026-12-01 on Open VSX API and GitHub Marketplace Action URL |
+| GHCR (`ghcr.io/cihanak1/repodna`) | **RELEASE-GATED / UNVERIFIED** | Release-gated behind `vars.ENABLE_GHCR_PUBLISH` in `.github/workflows/publish-release.yml` (unauthenticated HTTP 401 is not treated as proof of non-existence; requires `read:packages` scope to verify) |
 
 ---
 
@@ -35,7 +36,7 @@ Every public claim in `README.md`, `site/index.html`, `docs/media/social-preview
 - **Day 5–7:** Register RepoDNA on `glama.ai/mcp/servers` (required prerequisite for `punkpeye/awesome-mcp-servers`), verify all README absolute image URLs render cleanly on GitHub, PyPI, and VS Code Marketplace.
 
 ### Week 2 (Days 8–14): Developer Community & Awesome Lists
-- **Day 8:** Manually open PR to `wong2/awesome-mcp-servers` using Draft A in `launch/AWESOME-LISTS-PR-DRAFTS.md`.
+- **Day 8:** Manually submit RepoDNA via `https://mcpservers.org/submit` for `wong2/awesome-mcp-servers` (per live README: PRs are not accepted; web form only).
 - **Day 9:** Publish LinkedIn English & Turkish posts manually (from `launch/LAUNCH-KITS.md`) with the real 72-second MP4 walkthrough attached.
 - **Day 10:** Publish Technical Article #1 (*Designing a Zero-Execution Static Code Intelligence Engine in Python*) on blog / Dev.to.
 - **Day 12:** Manually submit to **DevHunt** and share technical walkthrough in `r/mcp` (following subreddit rules).

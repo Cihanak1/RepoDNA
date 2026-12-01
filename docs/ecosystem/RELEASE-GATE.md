@@ -1,6 +1,6 @@
 # RepoDNA — Release Gate & Distribution Channel Status
 
-> **v1.0.1 Verified Status Update:** Both **PyPI** (`repodna-engine` v1.0.1 — https://pypi.org/project/repodna-engine/) and **VS Code Marketplace** (`Cihanak1.repodna-vscode` v1.0.1 — https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode) are now **PUBLISHED**. Open VSX, GitHub Actions Marketplace, and GHCR remain `NOT PUBLISHED`.
+> **v1.0.1 Verified Status Update:** Both **PyPI** (`repodna-engine` v1.0.1 — https://pypi.org/project/repodna-engine/) and **VS Code Marketplace** (`Cihanak1.repodna-vscode` v1.0.1 — https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode) are now **PUBLISHED**. Open VSX and GitHub Actions Marketplace remain `NOT PUBLISHED`; GHCR is `RELEASE-GATED` behind `vars.ENABLE_GHCR_PUBLISH`.
 
 ## Distribution Channel Honesty Matrix (`v1.0.1`)
 
@@ -12,4 +12,4 @@
 | **Open VSX Registry** | **NOT PUBLISHED** | Not yet published to Open VSX |
 | **GitHub Actions Marketplace** | **NOT PUBLISHED** | Usable directly via `Cihanak1/RepoDNA/integrations/github-action@v1.0.1` |
 | **Docker Image (GitHub CI)** | **VERIFIED** | Built & runtime-tested non-root (`10001:10001`), `--read-only`, `:ro` mount, `/api/health`, `/api/ecosystem/handshake` in `ubuntu-latest` CI |
-| **GHCR Registry** | **NOT PUBLISHED** | Release-gated in `.github/workflows/publish-release.yml` behind `vars.ENABLE_GHCR_PUBLISH` |
+| **GHCR Registry** | **RELEASE-GATED** | Release-gated in `.github/workflows/publish-release.yml` behind `vars.ENABLE_GHCR_PUBLISH` (unauthenticated HTTP 401 is not treated as proof of non-existence) |

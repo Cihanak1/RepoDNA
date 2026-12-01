@@ -18,7 +18,8 @@ Recommended Social Preview Image (upload in **Settings → General → Social pr
 
 ## 2. 20 Validated GitHub Topics
 
-All 20 topics below follow GitHub's strict topic rules (lowercase ASCII letters, digits, hyphens only; max 50 characters; max 20 topics per repository; zero duplicates):
+GitHub enforces a **hard limit of 20 topics per repository**.
+Currently active topics on `Cihanak1/RepoDNA` include two obsolete topics (`code-health` and `react-flow`) that **must be removed before adding the remaining topics**, otherwise GitHub will reject the update for exceeding 20 topics.
 
 | # | Topic | Category / Discovery Intent |
 | :-: | :--- | :--- |
@@ -45,7 +46,15 @@ All 20 topics below follow GitHub's strict topic rules (lowercase ASCII letters,
 
 ---
 
-## 3. Ready-to-Run Maintainer Command (Apply After Approval)
+## 3. Ready-to-Run Maintainer Commands (Apply After Approval)
+
+Step 1 — Remove obsolete topics first so the 20-topic GitHub limit is not exceeded:
+
+```bash
+gh repo edit Cihanak1/RepoDNA --remove-topic code-health,react-flow
+```
+
+Step 2 — Update About description, Homepage URL, and apply the exact 20 topics:
 
 ```bash
 gh repo edit Cihanak1/RepoDNA \

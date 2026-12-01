@@ -17,7 +17,7 @@ import json
 import subprocess
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -145,7 +145,12 @@ def main() -> int:
     args = parser.parse_args()
 
     snapshot = {
-        "collected_at_utc": datetime.now(timezone.utc).isoformat(),
+        "collected_at_utc": datetime.now(UTC).isoformat(),
+        "metric_definitions_note": (
+            "Raw download/clone counts include CI runners, bots, mirrors, and repeat fetches; "
+            "never equate downloads or clones with unique human users. Distinguish "
+            "traffic_14d_unique_visitors/cloners from totals and VS Code Marketplace downloads from installs."
+        ),
         "github": collect_github(),
         "pypi": collect_pypi(),
         "vscode_marketplace": collect_vscode_marketplace(),

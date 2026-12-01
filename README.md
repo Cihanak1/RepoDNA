@@ -74,7 +74,8 @@ code --install-extension Cihanak1.repodna-vscode
 | **VS Code Marketplace** | **Published (`v1.0.1`)** | `code --install-extension Cihanak1.repodna-vscode` ([Marketplace](https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode)) |
 | **GitHub Releases** | **Published (`v1.0.1`)** | Wheel, sdist, VSIX, `SHA256SUMS.txt`, CycloneDX 1.5 SBOM ([Release](https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.1)) |
 | **GitHub Action (Direct Ref)** | **Available** | `uses: Cihanak1/RepoDNA/integrations/github-action@v1.0.1` |
-| **Open VSX / GitHub Marketplace / GHCR** | **Not Published** | Not yet published to these registries; use the verified channels above or build from `docker/Dockerfile` |
+| **Open VSX / GitHub Actions Marketplace** | **Not Published** | Not published to these registries; use the verified channels above |
+| **GHCR Container Registry** | **Release-Gated** | Gated behind `vars.ENABLE_GHCR_PUBLISH` in release workflow; build locally from `docker/Dockerfile` |
 
 ---
 
