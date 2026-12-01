@@ -1,15 +1,24 @@
 {
   "name": "repodna-vscode",
   "displayName": "RepoDNA",
-  "description": "Local-first repository architecture and code intelligence.",
+  "description": "Local-first repository architecture, deep code quality, live monitoring, and AI agent context intelligence.",
   "version": "1.0.1",
-  "publisher": "repodna-dev",
+  "publisher": "Cihanak1",
   "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0F172A",
+    "theme": "dark"
+  },
   "license": "MIT",
+  "homepage": "https://github.com/Cihanak1/RepoDNA#readme",
   "repository": {
     "type": "git",
     "url": "https://github.com/Cihanak1/RepoDNA.git"
   },
+  "bugs": {
+    "url": "https://github.com/Cihanak1/RepoDNA/issues"
+  },
+  "qna": "https://github.com/Cihanak1/RepoDNA/issues",
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -128,13 +137,16 @@
     "compile": "tsc -p ./",
     "typecheck": "tsc --noEmit -p ./",
     "test": "vitest run",
-    "package": "vsce package --no-dependencies -o repodna-1.0.0.vsix"
+    "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.90.0",
     "@vscode/vsce": "^3.3.0",
     "typescript": "^5.8.0",
-    "vitest": "^3.2.0"
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.10"
   }
 }
