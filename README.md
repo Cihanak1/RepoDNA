@@ -1,5 +1,7 @@
 # RepoDNA
 
+<!-- mcp-name: io.github.cihanak1/repodna -->
+
 **Understand your codebase before you change it.**
 
 Open-source, local-first architecture and code intelligence for developers and AI coding agents — with zero execution of analyzed target repository code.
@@ -7,7 +9,7 @@ Open-source, local-first architecture and code intelligence for developers and A
 [![CI](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml/badge.svg)](https://github.com/Cihanak1/RepoDNA/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/repodna-engine.svg?label=PyPI&color=0d9488)](https://pypi.org/project/repodna-engine/)
 [![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/Cihanak1.repodna-vscode.svg?label=VS%20Code%20Marketplace&color=2563eb)](https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode)
-[![Release](https://img.shields.io/badge/release-v1.0.1-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.1)
+[![Release](https://img.shields.io/badge/release-v1.0.2-38bdf8)](https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.2)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](https://github.com/Cihanak1/RepoDNA/blob/main/LICENSE)
 
@@ -39,7 +41,7 @@ Install the official **VS Code Extension** from the [VS Code Marketplace](https:
 code --install-extension Cihanak1.repodna-vscode
 ```
 
-> **Package Naming Notice:** The PyPI name `repodna` belongs to an unrelated third-party project (`github.com/repodna/repodna`). Always install `repodna-engine` (`pip install repodna-engine`). Inside Python and your terminal, `import repodna` and the `repodna` CLI command remain unchanged.
+> **Package Naming Notice:** The PyPI name `repodna` belongs to an unrelated third-party project (`github.com/repodna/repodna`). Always install `repodna-engine` (`pip install repodna-engine`). Inside Python and your terminal, `import repodna` and the `repodna` CLI command remain unchanged; `repodna-engine` (`v1.0.2+`) is also provided as a backwards-compatible CLI alias for direct `uvx repodna-engine mcp` invocation.
 
 ---
 
@@ -70,10 +72,11 @@ code --install-extension Cihanak1.repodna-vscode
 
 | Channel | Status | Install / Reference |
 | :--- | :---: | :--- |
-| **PyPI (`repodna-engine`)** | **Published (`v1.0.1`)** | `pip install repodna-engine` ([PyPI](https://pypi.org/project/repodna-engine/)) |
+| **PyPI (`repodna-engine`)** | **Python `v1.0.2`** | `pip install repodna-engine` / `uvx repodna-engine mcp` ([PyPI](https://pypi.org/project/repodna-engine/)) |
 | **VS Code Marketplace** | **Published (`v1.0.1`)** | `code --install-extension Cihanak1.repodna-vscode` ([Marketplace](https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode)) |
-| **GitHub Releases** | **Published (`v1.0.1`)** | Wheel, sdist, VSIX, `SHA256SUMS.txt`, CycloneDX 1.5 SBOM ([Release](https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.1)) |
-| **GitHub Action (Direct Ref)** | **Available** | `uses: Cihanak1/RepoDNA/integrations/github-action@v1.0.1` |
+| **GitHub Releases** | **Python `v1.0.2` / Ext `v1.0.1`** | Wheel, sdist, VSIX, `SHA256SUMS.txt`, CycloneDX 1.5 SBOM ([Releases](https://github.com/Cihanak1/RepoDNA/releases)) |
+| **GitHub Action (Direct Ref)** | **Available** | `uses: Cihanak1/RepoDNA/integrations/github-action@v1.0.2` |
+| **Official MCP Registry** | **Prepared (`server.json`)** | `io.github.cihanak1/repodna` — metadata prepared for publication after `v1.0.2` PyPI release |
 | **Open VSX / GitHub Actions Marketplace** | **Not Published** | Not published to these registries; use the verified channels above |
 | **GHCR Container Registry** | **Release-Gated** | Gated behind `vars.ENABLE_GHCR_PUBLISH` in release workflow; build locally from `docker/Dockerfile` |
 

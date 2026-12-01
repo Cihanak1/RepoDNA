@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "repodna-engine"
-version = "1.0.1"
+version = "1.0.2"
 description = "RepoDNA — Developer Repository Intelligence Platform for AI agent context packing, architectural graph analysis, deep code intelligence, and live architecture monitoring."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -70,6 +70,7 @@ Security = "https://github.com/Cihanak1/RepoDNA/blob/main/SECURITY.md"
 
 [project.scripts]
 repodna = "repodna.cli.main:main"
+repodna-engine = "repodna.cli.main:main"
 
 [tool.setuptools.packages.find]
 where = ["backend"]
