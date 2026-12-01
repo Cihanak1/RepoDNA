@@ -2,6 +2,17 @@
 
 The RepoDNA VS Code extension (`Cihanak1.repodna-vscode`) brings architecture health, quality diagnostics, live change tracking, declarative plugin findings, and AI agent context directly into Visual Studio Code.
 
+## Marketplace Status (Verified)
+
+- **VS Code Marketplace:** **PUBLISHED** (`v1.0.1`) — https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode
+- **Open VSX Registry:** `NOT PUBLISHED` (not yet published; VSIX artifact is also attached to GitHub Releases).
+
+Install directly from the VS Code Marketplace:
+
+```bash
+code --install-extension Cihanak1.repodna-vscode
+```
+
 ## Capabilities
 
 - **6 Native Activity Bar TreeViews**: Repository Overview, Architecture, Quality Findings, Live Changes, Agent Context, and Analysis Status.
