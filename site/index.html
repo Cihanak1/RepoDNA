@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark light">
   <script>
     try {
-      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "dark light";
     } catch {}
   </script>
   <title>RepoDNA — Local-First Architecture &amp; Code Intelligence</title>
-  <meta name="description" content="Understand your codebase before you change it. Open-source, local-first architecture and code intelligence for developers and AI coding agents — with zero target code execution.">
+  <meta name="description" content="Understand your codebase before you change it. Open-source, local-first architecture and code intelligence for developers and AI coding agents — with zero execution of analyzed target repository code.">
   <link rel="canonical" href="https://cihanak1.github.io/RepoDNA/">
 
   <meta property="og:type" content="website">
   <meta property="og:title" content="RepoDNA — Understand your codebase before you change it.">
-  <meta property="og:description" content="Open-source, local-first architecture and code intelligence for developers and AI coding agents. 9-language Tree-sitter AST, 47 read-only MCP tools, zero code execution.">
+  <meta property="og:description" content="Open-source, local-first architecture and code intelligence for developers and AI coding agents. 9-language Tree-sitter AST, 47 read-only MCP tools, zero target code execution.">
   <meta property="og:url" content="https://cihanak1.github.io/RepoDNA/">
   <meta property="og:image" content="https://cihanak1.github.io/RepoDNA/assets/social-preview-1280x640.png">
   <meta property="og:image:width" content="1280">
@@ -44,241 +44,452 @@
   </script>
 </head>
 <body>
+  <!-- Header -->
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="#top">
         <span class="brand-mark" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M6 3c0 4.5 12 4.5 12 9s-12 4.5-12 9" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+            <path d="M18 3c0 4.5-12 4.5-12 9s12 4.5 12 9" stroke="var(--accent-2)" stroke-width="2" stroke-linecap="round"/>
+            <line x1="8" y1="6.5" x2="16" y2="6.5" stroke="var(--accent)" stroke-width="1.4" stroke-opacity="0.7"/>
+            <line x1="8" y1="17.5" x2="16" y2="17.5" stroke="var(--accent-2)" stroke-width="1.4" stroke-opacity="0.7"/>
           </svg>
         </span>
         <span>RepoDNA</span>
         <span class="version-tag">v1.0.1</span>
       </a>
 
-      <nav class="nav" aria-label="Primary">
-        <a href="#install">Install</a>
-        <a href="#capabilities">Capabilities</a>
-        <a href="#walkthrough">Walkthrough</a>
-        <a href="#benchmarks">Benchmarks</a>
-        <a href="#docs">Docs (EN / TR)</a>
-        <a href="https://github.com/Cihanak1/RepoDNA">GitHub</a>
-        <button id="theme-toggle" class="theme-btn" type="button">
-          <span class="label-dark">Dark theme</span>
-          <span class="label-light">Light theme</span>
-        </button>
+      <nav class="desktop-nav" aria-label="Primary">
+        <a class="nav-link" href="#workstation">Product</a>
+        <a class="nav-link" href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.md">Docs</a>
+        <a class="nav-link" href="https://github.com/Cihanak1/RepoDNA">GitHub</a>
+        <a class="btn-primary btn-primary--compact" href="#install">Install</a>
       </nav>
+
+      <div class="header-controls">
+        <button id="theme-toggle" class="btn-icon theme-btn" type="button" aria-label="Switch color theme">
+          <svg class="icon-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span class="label-dark">Dark</span>
+          <span class="label-light">Light</span>
+        </button>
+        <button
+          id="menu-toggle"
+          class="btn-icon menu-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="mobile-nav"
+          aria-label="Toggle navigation menu"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="17" x2="20" y2="17"/>
+          </svg>
+        </button>
+      </div>
     </div>
+
+    <nav id="mobile-nav" class="mobile-drawer" aria-label="Mobile navigation" hidden>
+      <div class="mobile-drawer-list">
+        <a href="#workstation">Product</a>
+        <a href="#workflows">Workflows</a>
+        <a href="#sample-graph">Sample Graph</a>
+        <a href="#install">Install</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.md">Docs (EN)</a>
+        <a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.tr.md">Dokümantasyon (TR)</a>
+        <a href="https://github.com/Cihanak1/RepoDNA">GitHub</a>
+      </div>
+    </nav>
   </header>
 
   <main id="top">
+    <!-- 01. Signature Interactive 3D Code Helix Hero -->
     <section class="hero">
-      <div class="container">
+      <div class="container hero-grid">
         <div class="hero-copy">
+          <div class="hero-kicker">Local-first · Zero target code execution · MIT</div>
           <h1>Understand your codebase before you change it.</h1>
           <p class="hero-lead">
-            Open-source, local-first architecture and code intelligence for developers and AI coding agents — with zero execution of analyzed target repository code.
+            Static architecture graphs, code quality evidence, and 47 read-only MCP tools for developers and AI coding agents — running strictly on your machine.
           </p>
 
-          <div class="install-bar">
-            <div class="cmd-box">
-              <span><span class="cmd-prompt">$</span><code id="install-cmd">pip install repodna-engine &amp;&amp; repodna start --open-browser</code></span>
-              <button class="copy-btn" type="button" data-copy-target="install-cmd">Copy</button>
-            </div>
-            <div class="cta-group">
-              <a class="btn-primary" href="https://github.com/Cihanak1/RepoDNA">View on GitHub</a>
-              <a class="btn-secondary" href="https://pypi.org/project/repodna-engine/">PyPI Package</a>
-              <a class="btn-secondary" href="https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode">VS Code Extension</a>
-            </div>
+          <div class="hero-actions">
+            <a class="btn-primary" href="#install">
+              <span>Install repodna-engine</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+            </a>
+            <a class="btn-secondary" href="https://github.com/Cihanak1/RepoDNA">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.16c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.4-5.26 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+              <span>GitHub</span>
+            </a>
+            <a class="btn-text" href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.md">Documentation</a>
           </div>
 
-          <div class="hero-meta">
-            <span>MIT License</span>
-            <span>Python 3.12+</span>
-            <span>9 Tree-sitter AST Languages</span>
-            <span>47 Read-Only MCP Tools</span>
-            <span>Zero Cloud Telemetry</span>
+          <div class="terminal-card">
+            <div class="terminal-head">
+              <span>Python 3.12+ · PowerShell / Bash</span>
+              <button class="btn-copy" type="button" id="copy-hero-btn" data-copy-text="pip install repodna-engine&#10;repodna start --open-browser">Copy</button>
+            </div>
+            <pre class="terminal-body"><code id="hero-cmd"><span class="terminal-line"><span class="terminal-prompt">$</span>pip install repodna-engine</span><span class="terminal-line"><span class="terminal-prompt">$</span>repodna start --open-browser</span></code></pre>
           </div>
         </div>
 
-        <figure class="hero-media">
-          <img
-            src="./assets/workstation-architecture.png"
-            alt="RepoDNA v1.0.1 Architecture Studio analyzing its own repository with package clusters, circular dependency detection, and module inspector."
-            width="1440"
-            height="900"
-            fetchpriority="high"
+        <figure class="helix-stage">
+          <canvas
+            id="code-helix-canvas"
+            class="helix-canvas"
+            tabindex="0"
+            role="img"
+            aria-label="Interactive illustrative 3D double helix sculpture composed of monospace source code characters. Use arrow keys to rotate, Space to pause or resume, and R to reset view."
           >
-          <figcaption class="media-caption">
-            Live capture of RepoDNA v1.0.1 Architecture Studio analyzing the RepoDNA repository locally (514 files, 94,651 LOC, 85 package clusters).
+            Illustrative 3D architectural code helix sculpture (enable JavaScript for interactive rotation).
+          </canvas>
+          <noscript>
+            <div style="padding:18px;border:1px solid var(--line);border-radius:4px;font-family:var(--font-mono);font-size:12px;color:var(--ink-2);">
+              Illustrative architectural code helix (static fallback — JavaScript is disabled).
+            </div>
+          </noscript>
+          <figcaption class="helix-meta">
+            <span>Illustrative 3D code sculpture · Drag or arrow keys</span>
+            <div class="helix-controls">
+              <button type="button" id="helix-pause-btn" class="helix-ctrl" aria-pressed="false">
+                <svg data-icon-pause width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                <svg data-icon-play width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><polygon points="6,4 20,12 6,20"/></svg>
+                <span data-pause-label>Pause</span>
+              </button>
+              <button type="button" id="helix-reset-btn" class="helix-ctrl" aria-label="Reset 3D helix view">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                <span>Reset</span>
+              </button>
+            </div>
           </figcaption>
         </figure>
       </div>
     </section>
 
+    <!-- 02. Real Workstation Showcase (Early Product Visibility + Lightbox) -->
+    <section id="workstation" class="section section--surface reveal">
+      <div class="container">
+        <div class="showcase-top">
+          <div>
+            <div class="section-index">02 / Workstation</div>
+            <h2>Real local workstation, bundled inside the wheel</h2>
+            <p class="section-intro">
+              Inspect module topology, audit explainable health deductions, or watch the unedited 72-second recording of RepoDNA v1.0.1 analyzing its own repository.
+            </p>
+          </div>
+          <a class="btn-text" href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/workstation/INFORMATION-ARCHITECTURE.md">Workstation architecture</a>
+        </div>
+
+        <div class="workstation-frame">
+          <div class="workstation-tabs" role="tablist" aria-label="RepoDNA Workstation views">
+            <button type="button" role="tab" id="tab-arch" class="ws-tab" aria-selected="true">Architecture Studio</button>
+            <button type="button" role="tab" id="tab-report" class="ws-tab" aria-selected="false">Health &amp; Transparency Report</button>
+            <button type="button" role="tab" id="tab-video" class="ws-tab" aria-selected="false">72s Walkthrough (MP4)</button>
+          </div>
+
+          <div class="ws-panels">
+            <div role="tabpanel" aria-labelledby="tab-arch" class="ws-panel" tabindex="0">
+              <div class="ws-media-wrap">
+                <img
+                  src="./assets/workstation-architecture.png"
+                  alt="RepoDNA v1.0.1 Architecture Studio analyzing its own repository with 85 package clusters, Tarjan SCC cycle highlighting, and module inspector."
+                  width="1440"
+                  height="900"
+                  fetchpriority="high"
+                >
+                <button
+                  type="button"
+                  class="ws-zoom-btn"
+                  data-lightbox-src="./assets/workstation-architecture.png"
+                  data-lightbox-title="Architecture Studio — Live Capture (1440×900)"
+                >Inspect full size</button>
+              </div>
+              <div class="ws-caption">
+                <span><strong>Architecture Studio:</strong> 514 files, 94,651 LOC, 85 collapsed package clusters, and 2 detected circular dependency cycles.</span>
+                <code>repodna start --open-browser</code>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="tab-report" class="ws-panel" hidden="until-found">
+              <div class="ws-media-wrap">
+                <img
+                  src="./assets/workstation-report.png"
+                  alt="RepoDNA Explainable Rule-Based Architecture Health Report displaying AST coverage and exact deductions for cycles, coupling, complexity, hygiene, and secret safety."
+                  width="1440"
+                  height="900"
+                  loading="lazy"
+                >
+                <button
+                  type="button"
+                  class="ws-zoom-btn"
+                  data-lightbox-src="./assets/workstation-report.png"
+                  data-lightbox-title="Health &amp; Transparency Report — Live Capture (1440×900)"
+                >Inspect full size</button>
+              </div>
+              <div class="ws-caption">
+                <span><strong>Health &amp; Transparency Report:</strong> Deterministic deductions with AST coverage disclosure and file-level remediation evidence.</span>
+                <code>ARCH-001 · SARIF 2.1.0</code>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="tab-video" class="ws-panel" hidden="until-found">
+              <div class="ws-media-wrap">
+                <video
+                  controls
+                  loading="lazy"
+                  width="1280"
+                  height="720"
+                  poster="./assets/workstation-architecture.png"
+                  preload="none"
+                >
+                  <source src="./assets/repodna-demo.mp4" type="video/mp4">
+                  Your browser does not support embedded MP4 video. <a href="./assets/repodna-demo.mp4">Download the 72-second walkthrough</a>.
+                </video>
+              </div>
+              <div class="ws-caption">
+                <span><strong>Unedited 72-second capture:</strong> Launchpad scan, package clusters, code quality, agent context, guardian, and health report.</span>
+                <code>1280×720 · H.264</code>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03. Three Evidence-Led Workflows -->
+    <section id="workflows" class="section reveal">
+      <div class="container">
+        <div class="section-index">03 / Workflows</div>
+        <h2>Three evidence-led workflows, zero target code execution</h2>
+        <p class="section-intro">
+          Static AST analysis is not compiler type-checking and static test mapping is not runtime coverage. Every output cites verifiable file evidence and discloses its boundaries.
+        </p>
+
+        <div class="workflows-list">
+          <div class="workflow-item">
+            <div class="workflow-num">01</div>
+            <h3>Explore repository architecture</h3>
+            <div>
+              <p>Parse Python, TypeScript, JavaScript, Go, Rust, C#, Java, C, and C++ with Tree-sitter ASTs to inspect directed module dependencies, fan-in/fan-out, Git hotspots, and federated multi-repo workspaces.</p>
+              <code class="workflow-cmd">repodna analyze . --format json</code>
+            </div>
+          </div>
+
+          <div class="workflow-item">
+            <div class="workflow-num">02</div>
+            <h3>Find architectural and quality issues</h3>
+            <div>
+              <p>Isolate Tarjan SCC circular dependencies, evaluate declarative layer contracts, surface complexity hotspots and Winnowing Type-1/Type-2 clones, mask secrets with <code>[REDACTED]</code>, and export validated SARIF 2.1.0.</p>
+              <code class="workflow-cmd">repodna quality . --format sarif --output repodna.sarif</code>
+            </div>
+          </div>
+
+          <div class="workflow-item">
+            <div class="workflow-num">03</div>
+            <h3>Prepare bounded context for AI coding agents</h3>
+            <div>
+              <p>Expose 47 read-only MCP tools across four scoped profiles (<code>minimal</code>, <code>architecture</code>, <code>code-intelligence</code>, <code>full</code>) with token-budgeted context packs, exact vs. estimated tokenizer disclosure, and negative-task abstention.</p>
+              <code class="workflow-cmd">repodna mcp --tool-profile minimal</code>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04. Interactive Synthetic Educational Dependency Graph -->
+    <section id="sample-graph" class="section section--surface reveal">
+      <div class="container">
+        <div class="section-index">04 / Interactive Sample</div>
+        <h2>How RepoDNA inspects dependencies and cycles</h2>
+        <p class="section-intro">
+          Select any module in this synthetic educational graph to inspect outgoing imports, incoming dependents, and how a circular dependency (<code>ARCH-001</code>) is isolated.
+        </p>
+
+        <div class="demo-graph-grid">
+          <div class="graph-canvas-box">
+            <svg class="graph-svg" viewBox="0 0 640 300" role="group" aria-label="Precomputed educational dependency graph sample">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--line-strong)"/>
+                </marker>
+                <marker id="arr-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--alert)"/>
+                </marker>
+              </defs>
+
+              <!-- Edges -->
+              <path class="g-edge" data-from="cli" data-to="analyzer" d="M 160 66 L 238 66" marker-end="url(#arr)"/>
+              <path class="g-edge" data-from="analyzer" data-to="resolver" d="M 398 66 L 474 66" marker-end="url(#arr)"/>
+              <path class="g-edge is-cycle" data-from="analyzer" data-to="health" d="M 318 92 L 318 184" marker-end="url(#arr-alert)"/>
+              <path class="g-edge is-cycle" data-from="health" data-to="resolver" d="M 398 208 L 544 208 L 544 94" marker-end="url(#arr-alert)"/>
+              <path class="g-edge is-cycle" data-from="resolver" data-to="analyzer" d="M 476 48 Q 436 22 400 48" marker-end="url(#arr-alert)"/>
+              <path class="g-edge" data-from="mcp" data-to="context" d="M 160 212 L 238 212" marker-end="url(#arr)"/>
+              <path class="g-edge" data-from="context" data-to="analyzer" d="M 278 186 L 278 94" marker-end="url(#arr)"/>
+
+              <!-- Nodes (keyboard accessible buttons via tabindex + role=button) -->
+              <g class="g-node" data-node="cli" tabindex="0" role="button" aria-label="Inspect cli/main.py">
+                <rect x="20" y="42" width="140" height="48" rx="4"/>
+                <text x="90" y="70" text-anchor="middle">cli/main.py</text>
+              </g>
+              <g class="g-node is-cycle is-selected" data-node="analyzer" tabindex="0" role="button" aria-label="Inspect core/analyzer.py">
+                <rect x="240" y="42" width="158" height="48" rx="4"/>
+                <text x="319" y="70" text-anchor="middle">core/analyzer.py</text>
+              </g>
+              <g class="g-node is-cycle" data-node="resolver" tabindex="0" role="button" aria-label="Inspect parsers/resolver.py">
+                <rect x="476" y="42" width="146" height="48" rx="4"/>
+                <text x="549" y="70" text-anchor="middle">parsers/resolver.py</text>
+              </g>
+              <g class="g-node" data-node="mcp" tabindex="0" role="button" aria-label="Inspect mcp/server.py">
+                <rect x="20" y="188" width="140" height="48" rx="4"/>
+                <text x="90" y="216" text-anchor="middle">mcp/server.py</text>
+              </g>
+              <g class="g-node is-cycle" data-node="health" tabindex="0" role="button" aria-label="Inspect rules/health.py">
+                <rect x="240" y="188" width="158" height="48" rx="4"/>
+                <text x="319" y="216" text-anchor="middle">rules/health.py</text>
+              </g>
+              <g class="g-node" data-node="context" tabindex="0" role="button" aria-label="Inspect agent/context.py">
+                <rect x="476" y="188" width="146" height="48" rx="4"/>
+                <text x="549" y="216" text-anchor="middle">agent/context.py</text>
+              </g>
+            </svg>
+            <div class="demo-disclaimer">Synthetic educational sample (not live repository analysis or real codebase extract). Dashed edges illustrate an ARCH-001 strongly connected cycle.</div>
+          </div>
+
+          <div class="graph-inspector" aria-live="polite">
+            <div class="inspector-kicker">SYNTHETIC EDUCATIONAL INSPECTOR</div>
+            <h3 id="insp-title">core/analyzer.py</h3>
+            <p id="insp-summary">Coordinates static Tree-sitter parsing, graph assembly, and rule evaluation without executing target code.</p>
+            <div>
+              <div class="inspector-kicker" style="margin-bottom:6px;">OUTGOING IMPORTS</div>
+              <ul id="insp-out" class="inspector-list">
+                <li>parsers/resolver.py</li>
+                <li>rules/health.py</li>
+              </ul>
+            </div>
+            <div>
+              <div class="inspector-kicker" style="margin-bottom:6px;">INCOMING DEPENDENTS</div>
+              <ul id="insp-in" class="inspector-list">
+                <li>cli/main.py</li>
+                <li>parsers/resolver.py (cycle edge)</li>
+                <li>agent/context.py</li>
+              </ul>
+            </div>
+            <div id="insp-cycle" class="cycle-callout">
+              <strong>ARCH-001 Cycle:</strong> <code>core/analyzer.py → rules/health.py → parsers/resolver.py → core/analyzer.py</code>. Cutting the reverse edge breaks the strongly connected component.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05. Installation & Ecosystem -->
     <section id="install" class="section">
       <div class="container">
-        <div class="section-header">
-          <h2>Install in under a minute</h2>
-          <p>RepoDNA ships as a self-contained Python wheel (including the production React Workstation UI), a VS Code extension, and a fork-safe GitHub Action.</p>
-        </div>
-
-        <div class="install-grid">
-          <div class="install-item">
-            <h3>PyPI &amp; Workstation UI</h3>
-            <p>Install into Python 3.12+ and launch the local browser workstation.</p>
-            <pre><code>pip install repodna-engine
-repodna start --open-browser</code></pre>
-          </div>
-
-          <div class="install-item">
-            <h3>VS Code Marketplace</h3>
-            <p>6 Activity Bar views, 12 commands, UTF-16 diagnostics, and Workspace Trust.</p>
-            <pre><code>code --install-extension Cihanak1.repodna-vscode
-repodna doctor</code></pre>
-          </div>
-
-          <div class="install-item">
-            <h3>MCP Server for AI Agents</h3>
-            <p>Expose 47 read-only tools with scoped profiles for coding agents.</p>
-            <pre><code>repodna mcp --tool-profile minimal
-repodna setup antigravity</code></pre>
-          </div>
-
-          <div class="install-item">
-            <h3>CLI &amp; Multi-Repo Workspace</h3>
-            <p>Run static JSON analysis locally or across federated repositories.</p>
-            <pre><code>repodna analyze . --format json
-repodna workspace analyze demo/repodna-workspace.yml</code></pre>
-          </div>
-        </div>
-
-        <p class="notice">
-          <strong>Package Naming Notice:</strong> The PyPI name <code>repodna</code> belongs to an unrelated third-party project. Always install <code>repodna-engine</code>. Inside Python and your terminal, <code>import repodna</code> and the <code>repodna</code> CLI command remain unchanged.
+        <div class="section-index">05 / Installation &amp; Ecosystem</div>
+        <h2>Install via PyPI, VS Code Marketplace, or GitHub</h2>
+        <p class="section-intro">
+          Requires Python 3.12+. Every published channel below is verified live for <code>v1.0.1</code>.
         </p>
-      </div>
-    </section>
 
-    <section id="capabilities" class="section">
-      <div class="container">
-        <div class="section-header">
-          <h2>Built for real engineering workflows</h2>
-          <p>Every signal is grounded in static AST and Git evidence with explicit boundaries — never speculative black-box scores.</p>
-        </div>
-
-        <div class="cap-grid">
-          <article class="cap-cell">
-            <h3>9-Language Tree-sitter AST</h3>
-            <p>Parses Python, TypeScript, JavaScript, Go, Rust, C#, Java, C, and C++ with complexity hotspots, Winnowing Type-1/Type-2 clone detection, conservative unused candidates, static test mapping, and SARIF 2.1.0 export.</p>
-          </article>
-          <article class="cap-cell">
-            <h3>Architecture Graph &amp; Guardian</h3>
-            <p>Computes directed dependency graphs, Tarjan SCC circular dependency cycles, instability metrics, declarative architecture contracts, Git Time Machine evolution, and graph-theoretic refactoring plans.</p>
-          </article>
-          <article class="cap-cell">
-            <h3>AI Agent Context &amp; 47 MCP Tools</h3>
-            <p>Deterministic EN/TR task localization, signature-first repository maps, token-budgeted context packing with exact vs. estimated tokenizer disclosure, delta packs, and preflight/postflight change checks.</p>
-          </article>
-          <article class="cap-cell">
-            <h3>Live Architecture Engine</h3>
-            <p>Opt-in local filesystem watching with debounced incremental reconciliation, bounded SSE streaming, and independent core and quality freshness tracking.</p>
-          </article>
-          <article class="cap-cell">
-            <h3>Multi-Repository Federation</h3>
-            <p>Explicit <code>repodna-workspace.yml</code> definitions, canonical repo identity, multilingual package constraint checks, SSRF-safe OpenAPI 3.0/3.1 compatibility, and bounded cross-repo impact.</p>
-          </article>
-          <article class="cap-cell">
-            <h3>Zero-Execution Security Model</h3>
-            <p>Never executes target repository code, build scripts, tests, Docker Compose commands, or user Python plugins. Never sends source code to external services.</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section id="walkthrough" class="section">
-      <div class="container">
-        <div class="section-header">
-          <h2>Product walkthrough</h2>
-          <p>Unedited 72-second recording of RepoDNA v1.0.1 running locally on its own repository — from launchpad scan to architecture graph, code quality, agent context, guardian, and health report.</p>
-        </div>
-
-        <div class="media-stack">
-          <div class="video-wrap">
-            <video
-              controls
-              loading="lazy"
-              width="1280"
-              height="720"
-              poster="./assets/workstation-architecture.png"
-              preload="none"
-            >
-              <source src="./assets/repodna-demo.mp4" type="video/mp4">
-              Your browser does not support embedded MP4 video. <a href="./assets/repodna-demo.mp4">Download the 72-second walkthrough (MP4)</a>.
-            </video>
+        <div class="eco-rows">
+          <div class="eco-row">
+            <div class="eco-meta">
+              <h3>PyPI Package <span class="eco-badge">published v1.0.1</span></h3>
+              <p>Self-contained wheel with the production React Workstation UI bundled inside.</p>
+            </div>
+            <pre class="eco-cmd"><code>pip install repodna-engine
+repodna start --open-browser</code></pre>
+            <a class="btn-text" href="https://pypi.org/project/repodna-engine/">Open on PyPI</a>
           </div>
 
-          <figure class="hero-media">
-            <img
-              src="./assets/workstation-report.png"
-              alt="RepoDNA Explainable Rule-Based Architecture Health Report showing deductions for cycles, coupling, complexity, hygiene, and secret safety."
-              width="1440"
-              height="900"
-              loading="lazy"
-            >
-            <figcaption class="media-caption">
-              Explainable Health &amp; Transparency Report: every deduction discloses exact AST coverage, Tarjan SCC cycles, and mathematical evidence.
-            </figcaption>
-          </figure>
+          <div class="eco-row">
+            <div class="eco-meta">
+              <h3>VS Code Extension <span class="eco-badge">published v1.0.1</span></h3>
+              <p>6 Activity Bar views, 12 commands, UTF-16 diagnostics, and Workspace Trust.</p>
+            </div>
+            <pre class="eco-cmd"><code>code --install-extension Cihanak1.repodna-vscode
+repodna doctor</code></pre>
+            <a class="btn-text" href="https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode">Open Marketplace</a>
+          </div>
+
+          <div class="eco-row">
+            <div class="eco-meta">
+              <h3>GitHub Action &amp; Releases <span class="eco-badge">verified v1.0.1</span></h3>
+              <p>Fork-safe Composite Action, SHA-256 checksums, and CycloneDX 1.5 SBOM.</p>
+            </div>
+            <pre class="eco-cmd"><code>uses: Cihanak1/RepoDNA/integrations/github-action@v1.0.1</code></pre>
+            <a class="btn-text" href="https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.1">View Release</a>
+          </div>
+        </div>
+
+        <div class="eco-notice">
+          <div><strong>Package Naming Notice:</strong> The PyPI name <code>repodna</code> belongs to an unrelated third-party project. Always install <code>repodna-engine</code> — Python <code>import repodna</code> and the <code>repodna</code> CLI command remain unchanged.</div>
+          <div><strong>Registry Status:</strong> Open VSX and GitHub Actions Marketplace are currently <code>Not Published</code>. GHCR container publishing is <code>Release-Gated</code> behind <code>vars.ENABLE_GHCR_PUBLISH</code>; build locally from <code>docker/Dockerfile</code>.</div>
         </div>
       </div>
     </section>
 
-    <section id="benchmarks" class="section">
+    <!-- 06. Compact Benchmark Evidence -->
+    <section id="benchmarks" class="section section--surface">
       <div class="container">
-        <div class="section-header">
-          <h2>Verified benchmarks</h2>
-          <p>Every figure below is taken directly from committed JSON artifacts in <code>benchmarks/results/</code> with honest scope boundaries.</p>
+        <div class="section-index">06 / Benchmark Evidence</div>
+        <h2>Reproducible measurements, honest scope</h2>
+        <p class="section-intro">
+          Every figure below comes directly from committed JSON artifacts in <code>benchmarks/results/</code>.
+        </p>
+
+        <div class="bench-figures">
+          <div class="bench-fig">
+            <div class="bench-num">261 ms</div>
+            <div class="bench-desc">Warm incremental run on RepoDNA (504 files, 93,316 LOC · 4.02× vs cold)</div>
+          </div>
+          <div class="bench-fig">
+            <div class="bench-num">91.67%</div>
+            <div class="bench-desc">Held-out File Recall@5 (12 pos) · 86.67% abstention (13/15 neg)</div>
+          </div>
+          <div class="bench-fig">
+            <div class="bench-num">60 min</div>
+            <div class="bench-desc">Live monitoring soak: 50/50 OK, 0 failures, +2.92 MB RSS, 0.37% CPU</div>
+          </div>
+          <div class="bench-fig">
+            <div class="bench-num">0.925 ms</div>
+            <div class="bench-desc">Median declarative plugin evaluation across 4 rule packs (388 files)</div>
+          </div>
         </div>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Benchmark</th>
+                <th>Artifact</th>
                 <th>Measured Result</th>
-                <th>Scope &amp; Artifact</th>
+                <th>Scope &amp; Caveat</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>Real RepoDNA Repository (504 files, 93,316 LOC)</td>
-                <td class="mono">1,046 ms cold → 261 ms warm (4.02×, 58.9 MB RSS)</td>
                 <td><a href="https://github.com/Cihanak1/RepoDNA/blob/main/benchmarks/results/v101_large_repo_stress.json">v101_large_repo_stress.json</a></td>
+                <td class="mono">504 files: 1,046 → 261 ms (58.9 MB RSS) · 5,050 files: 12,622 → 4,836 ms (120.2 MB RSS)</td>
+                <td>Real RepoDNA repo + synthetic 1,050 &amp; 5,050 file fixtures</td>
               </tr>
               <tr>
-                <td>Synthetic Scale Stress (5,050 files)</td>
-                <td class="mono">12,622 ms cold → 4,836 ms warm (2.61×, 120.2 MB RSS)</td>
-                <td><a href="https://github.com/Cihanak1/RepoDNA/blob/main/benchmarks/results/v101_large_repo_stress.json">v101_large_repo_stress.json</a></td>
+                <td><a href="https://github.com/Cihanak1/RepoDNA/blob/main/benchmarks/results/v101_ai_retrieval_abstention.json">v101_ai_retrieval_abstention.json</a></td>
+                <td class="mono">91.67% Recall@5 · 86.67% abstention</td>
+                <td>Local estimated tokenizer (<code>heuristic_code_v1</code>); no external LLM A/B study claimed</td>
               </tr>
               <tr>
-                <td>Held-Out AI Retrieval &amp; Abstention</td>
-                <td class="mono">91.67% File Recall@5 (12 pos) · 86.67% abstention (13/15 neg)</td>
-                <td>Local estimated tokenizer (<code>heuristic_code_v1</code>); <a href="https://github.com/Cihanak1/RepoDNA/blob/main/benchmarks/results/v101_ai_retrieval_abstention.json">v101_ai_retrieval_abstention.json</a></td>
-              </tr>
-              <tr>
-                <td>60-Minute Live Monitoring Soak</td>
-                <td class="mono">3,600.5 s · 50/50 analyses OK · 0 failures · +2.92 MB RSS · 0.37% CPU</td>
                 <td><a href="https://github.com/Cihanak1/RepoDNA/blob/main/benchmarks/results/v101_live_soak_60m.json">v101_live_soak_60m.json</a></td>
+                <td class="mono">3,600.5 s · 60 edits · 1,204 SSE events · 0 failures</td>
+                <td>Continuous local file-watch soak test on Windows 11 / Python 3.12</td>
               </tr>
               <tr>
-                <td>Multi-Repo OSS Stacks (Pallets &amp; Encode)</td>
-                <td class="mono">3/3 declared Python package edges · 3,840 ms → 911 ms warm (Pallets)</td>
-                <td>Small sample (Python package edges only); <a href="https://github.com/Cihanak1/RepoDNA/blob/main/benchmarks/results/v100_real_multi_repo_validation.json">v100_real_multi_repo_validation.json</a></td>
-              </tr>
-              <tr>
-                <td>Declarative Plugin Evaluation Overhead</td>
-                <td class="mono">0.925 ms median across 4 rule packs on 388 files (0.172%)</td>
-                <td><a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/ecosystem/BENCHMARKS.md">docs/ecosystem/BENCHMARKS.md</a></td>
+                <td><a href="https://github.com/Cihanak1/RepoDNA/blob/main/benchmarks/results/v100_real_multi_repo_validation.json">v100_real_multi_repo_validation.json</a></td>
+                <td class="mono">Pallets (2/2) · Encode (1/1) declared edges · 3,840 → 911 ms warm</td>
+                <td>Small sample (3 Python package edges); does not imply general cross-ecosystem accuracy</td>
               </tr>
             </tbody>
           </table>
@@ -286,37 +497,24 @@ repodna workspace analyze demo/repodna-workspace.yml</code></pre>
       </div>
     </section>
 
-    <section id="docs" class="section">
-      <div class="container">
-        <div class="section-header">
-          <h2>Documentation (English &amp; Türkçe)</h2>
-          <p>Browse architecture guides, MCP protocol references, security documentation, and starter tasks in English or Turkish.</p>
+    <!-- 07. Final Installation Action -->
+    <section class="final-cta">
+      <div class="container final-cta-inner">
+        <div>
+          <h2>Inspect your architecture before the next change.</h2>
+          <p>Install the local Python engine, explore the MIT-licensed source code on GitHub, or browse full English and Turkish documentation.</p>
+          <div class="final-links">
+            <a class="btn-primary" href="https://github.com/Cihanak1/RepoDNA">Explore Source</a>
+            <a class="btn-text" href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.md">Docs (EN)</a>
+            <a class="btn-text" href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.tr.md">Dokümantasyon (TR)</a>
+          </div>
         </div>
-
-        <div class="docs-grid">
-          <div class="docs-col">
-            <h3>English Documentation</h3>
-            <ul>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.md">Documentation Hub (EN)</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/ecosystem/INSTALLATION.md">Unified Installation Guide</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/agent/MCP-PROTOCOL.md">MCP Protocol &amp; 47 Tools Reference</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/workstation/INFORMATION-ARCHITECTURE.md">Workstation UI Architecture</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/release/THREAT-MODEL.md">Threat Model &amp; Zero-Execution Policy</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/GOOD-FIRST-ISSUES.md">Good First Issues for Contributors</a></li>
-            </ul>
+        <div class="terminal-card" style="margin-top:0; max-width:none;">
+          <div class="terminal-head">
+            <span>Python 3.12+ · PowerShell / Bash</span>
+            <button class="btn-copy" type="button" data-copy-text="pip install repodna-engine&#10;repodna start --open-browser">Copy</button>
           </div>
-
-          <div class="docs-col" lang="tr">
-            <h3>Türkçe Dokümantasyon</h3>
-            <ul>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.tr.md">Dokümantasyon Merkezi (TR)</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/README.md">Hızlı Başlangıç ve Genel Bakış</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/CONTRIBUTING.md">Katkı Rehberi (CONTRIBUTING)</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/demo/README.md">Çoklu-Repository Demo Çalışma Alanı</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/SECURITY.md">Güvenlik Politikası</a></li>
-              <li><a href="https://github.com/Cihanak1/RepoDNA/blob/main/CHANGELOG.md">Sürüm Geçmişi (v1.0.1)</a></li>
-            </ul>
-          </div>
+          <pre class="terminal-body"><code><span class="terminal-line"><span class="terminal-prompt">$</span>pip install repodna-engine</span><span class="terminal-line"><span class="terminal-prompt">$</span>repodna start --open-browser</span></code></pre>
         </div>
       </div>
     </section>
@@ -324,41 +522,87 @@ repodna workspace analyze demo/repodna-workspace.yml</code></pre>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>RepoDNA v1.0.1 — MIT License · Local-first, zero target code execution.</span>
+      <span><strong>RepoDNA v1.0.1</strong> · MIT License · Local-first, zero target code execution.</span>
       <div class="footer-links">
         <a href="https://github.com/Cihanak1/RepoDNA">GitHub</a>
         <a href="https://pypi.org/project/repodna-engine/">PyPI</a>
-        <a href="https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode">VS Code Marketplace</a>
+        <a href="https://marketplace.visualstudio.com/items?itemName=Cihanak1.repodna-vscode">VS Code</a>
+        <a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.md">Docs (EN)</a>
+        <a href="https://github.com/Cihanak1/RepoDNA/blob/main/docs/README.tr.md">TR</a>
         <a href="https://github.com/Cihanak1/RepoDNA/blob/main/SECURITY.md">Security</a>
         <a href="https://github.com/Cihanak1/RepoDNA/blob/main/CONTRIBUTING.md">Contributing</a>
       </div>
     </div>
   </footer>
 
+  <!-- Accessible Enlarged Screenshot Lightbox -->
+  <dialog id="lightbox" class="lightbox-dialog" aria-labelledby="lightbox-title">
+    <div class="lightbox-bar">
+      <span id="lightbox-title">Screenshot Preview</span>
+      <button type="button" id="lightbox-close" class="btn-copy">Close</button>
+    </div>
+    <div class="lightbox-body">
+      <img id="lightbox-img" src="" alt="">
+    </div>
+  </dialog>
+
+  <script src="./helix.js"></script>
   <script>
     (function () {
+      // 1. Mount interactive 3D Code Helix
+      const helixCanvas = document.getElementById("code-helix-canvas");
+      const helixPauseBtn = document.getElementById("helix-pause-btn");
+      const helixResetBtn = document.getElementById("helix-reset-btn");
+      if (helixCanvas && window.RepoDNAHelix) {
+        window.__repodnaHelix = window.RepoDNAHelix.createHelix(helixCanvas, {
+          pauseBtn: helixPauseBtn,
+          resetBtn: helixResetBtn,
+          tilt: -0.1,
+        });
+      }
+
+      // 1b. Restrained progressive scroll reveal (never hides content without JS or under reduced-motion)
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!reducedMotion && "IntersectionObserver" in window) {
+        document.documentElement.classList.add("js-reveal");
+        const revObs = new IntersectionObserver(
+          (entries, obs) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              entry.target.classList.add("is-revealed");
+              obs.unobserve(entry.target);
+            }
+          },
+          { threshold: 0.08 }
+        );
+        for (const el of document.querySelectorAll(".reveal")) {
+          revObs.observe(el);
+        }
+      }
+
+      // 2. Dual-theme toggle synced with <meta name="color-scheme">
       const meta = document.querySelector('meta[name="color-scheme"]');
-      const toggleBtn = document.getElementById('theme-toggle');
-      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+      const toggleBtn = document.getElementById("theme-toggle");
+      const mql = window.matchMedia("(prefers-color-scheme: dark)");
 
       function getStored() {
-        try { return localStorage.getItem('color-scheme'); } catch { return null; }
+        try { return localStorage.getItem("color-scheme"); } catch { return null; }
       }
 
       function applyScheme(value) {
-        meta.content = value ?? 'light dark';
+        meta.content = value ?? "dark light";
       }
 
-      toggleBtn?.addEventListener('click', () => {
-        const systemScheme = mql.matches ? 'dark' : 'light';
+      toggleBtn?.addEventListener("click", () => {
+        const systemScheme = mql.matches ? "dark" : "light";
         const current = getStored() ?? systemScheme;
-        const target = current === 'dark' ? 'light' : 'dark';
+        const target = current === "dark" ? "light" : "dark";
         try {
           if (target === systemScheme) {
-            localStorage.removeItem('color-scheme');
+            localStorage.removeItem("color-scheme");
             applyScheme(null);
           } else {
-            localStorage.setItem('color-scheme', target);
+            localStorage.setItem("color-scheme", target);
             applyScheme(target);
           }
         } catch {
@@ -366,21 +610,199 @@ repodna workspace analyze demo/repodna-workspace.yml</code></pre>
         }
       });
 
-      window.addEventListener('storage', (e) => {
-        if (e.key === 'color-scheme') {
-          applyScheme(e.newValue);
+      window.addEventListener("storage", (e) => {
+        if (e.key === "color-scheme") applyScheme(e.newValue);
+      });
+
+      // 3. Accessible collapsible mobile navigation
+      const menuBtn = document.getElementById("menu-toggle");
+      const drawer = document.getElementById("mobile-nav");
+
+      function setMenuOpen(open) {
+        if (!menuBtn || !drawer) return;
+        menuBtn.setAttribute("aria-expanded", String(open));
+        drawer.hidden = !open;
+      }
+
+      menuBtn?.addEventListener("click", () => {
+        setMenuOpen(menuBtn.getAttribute("aria-expanded") !== "true");
+      });
+
+      drawer?.addEventListener("click", (e) => {
+        if (e.target.closest("a")) setMenuOpen(false);
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && menuBtn?.getAttribute("aria-expanded") === "true") {
+          setMenuOpen(false);
+          menuBtn.focus();
         }
       });
 
-      // Copy command helper
-      for (const btn of document.querySelectorAll('[data-copy-target]')) {
-        btn.addEventListener('click', async () => {
-          const el = document.getElementById(btn.dataset.copyTarget);
-          if (!el) return;
+      // 4. Accessible Workstation Showcase tabs
+      const tablist = document.querySelector(".workstation-tabs");
+      const tabs = Array.from(tablist?.querySelectorAll('[role="tab"]') ?? []);
+      const panels = Array.from(document.querySelectorAll(".ws-panel"));
+
+      function selectTab(nextTab, { focus = false } = {}) {
+        const idx = tabs.indexOf(nextTab);
+        if (idx === -1) return;
+        tabs.forEach((tab, i) => {
+          const active = i === idx;
+          tab.setAttribute("aria-selected", String(active));
+          tab.tabIndex = active ? 0 : -1;
+          const panel = panels[i];
+          if (panel) {
+            if (active) {
+              panel.removeAttribute("hidden");
+              panel.tabIndex = 0;
+            } else {
+              panel.setAttribute("hidden", "until-found");
+              panel.removeAttribute("tabindex");
+            }
+          }
+        });
+        nextTab.scrollIntoView({ block: "nearest", inline: "nearest" });
+        if (focus) nextTab.focus();
+      }
+
+      tabs.forEach((tab, i) => {
+        tab.tabIndex = i === 0 ? 0 : -1;
+        tab.addEventListener("click", () => selectTab(tab));
+        tab.addEventListener("keydown", (e) => {
+          let nextIdx = null;
+          if (e.key === "ArrowRight") nextIdx = (i + 1) % tabs.length;
+          else if (e.key === "ArrowLeft") nextIdx = (i - 1 + tabs.length) % tabs.length;
+          else if (e.key === "Home") nextIdx = 0;
+          else if (e.key === "End") nextIdx = tabs.length - 1;
+          if (nextIdx !== null) {
+            e.preventDefault();
+            selectTab(tabs[nextIdx], { focus: true });
+          }
+        });
+      });
+
+      panels.forEach((panel, i) => {
+        panel.addEventListener("beforematch", () => {
+          if (tabs[i]) selectTab(tabs[i]);
+        });
+      });
+
+      // 5. Accessible native <dialog> screenshot lightbox
+      const lightbox = document.getElementById("lightbox");
+      const lbImg = document.getElementById("lightbox-img");
+      const lbTitle = document.getElementById("lightbox-title");
+      const lbClose = document.getElementById("lightbox-close");
+
+      for (const btn of document.querySelectorAll("[data-lightbox-src]")) {
+        btn.addEventListener("click", () => {
+          if (!lightbox || !lbImg) return;
+          lbImg.src = btn.dataset.lightboxSrc;
+          lbImg.alt = btn.dataset.lightboxTitle || "Full-size RepoDNA screenshot";
+          if (lbTitle) lbTitle.textContent = btn.dataset.lightboxTitle || "Screenshot Preview";
+          lightbox.showModal();
+        });
+      }
+
+      lbClose?.addEventListener("click", () => lightbox?.close());
+      lightbox?.addEventListener("click", (e) => {
+        if (e.target === lightbox) lightbox.close();
+      });
+
+      // 6. Interactive Precomputed Educational Dependency Graph
+      const SAMPLE_NODES = {
+        cli: {
+          title: "cli/main.py",
+          summary: "Entry point for repodna start, analyze, quality, doctor, and mcp commands.",
+          out: ["core/analyzer.py"],
+          in: ["(entry point)"],
+          cycle: null,
+        },
+        analyzer: {
+          title: "core/analyzer.py",
+          summary: "Coordinates static Tree-sitter parsing, graph assembly, and rule evaluation without executing target code.",
+          out: ["parsers/resolver.py", "rules/health.py"],
+          in: ["cli/main.py", "parsers/resolver.py (cycle edge)", "agent/context.py"],
+          cycle: "core/analyzer.py → rules/health.py → parsers/resolver.py → core/analyzer.py",
+        },
+        resolver: {
+          title: "parsers/resolver.py",
+          summary: "Resolves static import specifiers to repository module identities across 9 languages.",
+          out: ["core/analyzer.py (cycle edge)"],
+          in: ["core/analyzer.py", "rules/health.py"],
+          cycle: "core/analyzer.py → rules/health.py → parsers/resolver.py → core/analyzer.py",
+        },
+        health: {
+          title: "rules/health.py",
+          summary: "Computes deterministic architecture health deductions (cycles, coupling, size, secret hygiene).",
+          out: ["parsers/resolver.py"],
+          in: ["core/analyzer.py"],
+          cycle: "core/analyzer.py → rules/health.py → parsers/resolver.py → core/analyzer.py",
+        },
+        mcp: {
+          title: "mcp/server.py",
+          summary: "Serves 47 read-only MCP tools with scoped profiles (minimal, architecture, code-intelligence, full).",
+          out: ["agent/context.py"],
+          in: ["(MCP client stdio)"],
+          cycle: null,
+        },
+        context: {
+          title: "agent/context.py",
+          summary: "Compiles token-budgeted context packs and abstains honestly on out-of-scope tasks.",
+          out: ["core/analyzer.py"],
+          in: ["mcp/server.py"],
+          cycle: null,
+        },
+      };
+
+      const gNodes = Array.from(document.querySelectorAll(".g-node"));
+      const gEdges = Array.from(document.querySelectorAll(".g-edge"));
+      const inspTitle = document.getElementById("insp-title");
+      const inspSummary = document.getElementById("insp-summary");
+      const inspOut = document.getElementById("insp-out");
+      const inspIn = document.getElementById("insp-in");
+      const inspCycle = document.getElementById("insp-cycle");
+
+      function selectGraphNode(id) {
+        const data = SAMPLE_NODES[id];
+        if (!data) return;
+        gNodes.forEach((n) => n.classList.toggle("is-selected", n.dataset.node === id));
+        gEdges.forEach((e) => {
+          const hit = e.dataset.from === id || e.dataset.to === id;
+          e.classList.toggle("is-highlight", hit);
+        });
+        if (inspTitle) inspTitle.textContent = data.title;
+        if (inspSummary) inspSummary.textContent = data.summary;
+        if (inspOut) inspOut.innerHTML = data.out.map((x) => `<li>${x}</li>`).join("");
+        if (inspIn) inspIn.innerHTML = data.in.map((x) => `<li>${x}</li>`).join("");
+        if (inspCycle) {
+          if (data.cycle) {
+            inspCycle.hidden = false;
+            inspCycle.innerHTML = `<strong>ARCH-001 Cycle:</strong> <code>${data.cycle}</code>. Cutting the reverse edge breaks the strongly connected component.`;
+          } else {
+            inspCycle.hidden = true;
+          }
+        }
+      }
+
+      gNodes.forEach((node) => {
+        node.addEventListener("click", () => selectGraphNode(node.dataset.node));
+        node.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            selectGraphNode(node.dataset.node);
+          }
+        });
+      });
+
+      // 7. Verified complete two-line Copy command
+      for (const btn of document.querySelectorAll("[data-copy-text]")) {
+        btn.addEventListener("click", async () => {
+          const text = btn.dataset.copyText || "";
           try {
-            await navigator.clipboard.writeText(el.textContent.trim());
+            await navigator.clipboard.writeText(text);
             const prev = btn.textContent;
-            btn.textContent = 'Copied';
+            btn.textContent = "Copied";
             setTimeout(() => { btn.textContent = prev; }, 1600);
           } catch {}
         });
