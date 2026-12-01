@@ -33,7 +33,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "RepoDNA",
-    "softwareVersion": "1.0.1",
+    "softwareVersion": "1.0.2",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Windows, macOS, Linux",
     "license": "https://opensource.org/licenses/MIT",
@@ -57,7 +57,7 @@
           </svg>
         </span>
         <span>RepoDNA</span>
-        <span class="version-tag">v1.0.1</span>
+        <span class="version-tag">v1.0.2</span>
       </a>
 
       <nav class="desktop-nav" aria-label="Primary">
@@ -392,13 +392,13 @@
         <div class="section-index">05 / Installation &amp; Ecosystem</div>
         <h2>Install via PyPI, VS Code Marketplace, or GitHub</h2>
         <p class="section-intro">
-          Requires Python 3.12+. Every published channel below is verified live for <code>v1.0.1</code>.
+          Requires Python 3.12+. Python distribution <code>v1.0.2</code> (VS Code extension <code>v1.0.1</code>).
         </p>
 
         <div class="eco-rows">
           <div class="eco-row">
             <div class="eco-meta">
-              <h3>PyPI Package <span class="eco-badge">published v1.0.1</span></h3>
+              <h3>PyPI Package <span class="eco-badge">Python v1.0.2</span></h3>
               <p>Self-contained wheel with the production React Workstation UI bundled inside.</p>
             </div>
             <pre class="eco-cmd"><code>pip install repodna-engine
@@ -418,16 +418,16 @@ repodna doctor</code></pre>
 
           <div class="eco-row">
             <div class="eco-meta">
-              <h3>GitHub Action &amp; Releases <span class="eco-badge">verified v1.0.1</span></h3>
+              <h3>GitHub Action &amp; Releases <span class="eco-badge">v1.0.2</span></h3>
               <p>Fork-safe Composite Action, SHA-256 checksums, and CycloneDX 1.5 SBOM.</p>
             </div>
-            <pre class="eco-cmd"><code>uses: Cihanak1/RepoDNA/integrations/github-action@v1.0.1</code></pre>
-            <a class="btn-text" href="https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.1">View Release</a>
+            <pre class="eco-cmd"><code>uses: Cihanak1/RepoDNA/integrations/github-action@v1.0.2</code></pre>
+            <a class="btn-text" href="https://github.com/Cihanak1/RepoDNA/releases/tag/v1.0.2">View Release</a>
           </div>
         </div>
 
         <div class="eco-notice">
-          <div><strong>Package Naming Notice:</strong> The PyPI name <code>repodna</code> belongs to an unrelated third-party project. Always install <code>repodna-engine</code> — Python <code>import repodna</code> and the <code>repodna</code> CLI command remain unchanged.</div>
+          <div><strong>Package Naming Notice:</strong> The PyPI name <code>repodna</code> belongs to an unrelated third-party project. Always install <code>repodna-engine</code> — Python <code>import repodna</code>, the <code>repodna</code> CLI, and the <code>repodna-engine</code> alias for direct <code>uvx repodna-engine mcp</code> launches all work out of the box.</div>
           <div><strong>Registry Status:</strong> Open VSX and GitHub Actions Marketplace are currently <code>Not Published</code>. GHCR container publishing is <code>Release-Gated</code> behind <code>vars.ENABLE_GHCR_PUBLISH</code>; build locally from <code>docker/Dockerfile</code>.</div>
         </div>
       </div>
@@ -522,7 +522,7 @@ repodna doctor</code></pre>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span><strong>RepoDNA v1.0.1</strong> · MIT License · Local-first, zero target code execution.</span>
+      <span><strong>RepoDNA v1.0.2</strong> · MIT License · Local-first, zero target code execution.</span>
       <div class="footer-links">
         <a href="https://github.com/Cihanak1/RepoDNA">GitHub</a>
         <a href="https://pypi.org/project/repodna-engine/">PyPI</a>

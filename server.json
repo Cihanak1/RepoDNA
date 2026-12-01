@@ -1,0 +1,62 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.cihanak1/repodna",
+  "title": "RepoDNA",
+  "description": "Local-first static architecture graphs, code quality evidence, and 47 read-only MCP tools.",
+  "version": "1.0.2",
+  "websiteUrl": "https://cihanak1.github.io/RepoDNA/",
+  "repository": {
+    "url": "https://github.com/Cihanak1/RepoDNA",
+    "source": "github",
+    "id": "1449650115"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "repodna-engine",
+      "version": "1.0.2",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp",
+          "description": "Start the local read-only MCP stdio server",
+          "isRequired": true
+        },
+        {
+          "type": "named",
+          "name": "--allowed-root",
+          "description": "Authorized local repository root directory (repeatable; defaults to current working directory when omitted and enforces fail-closed root containment)",
+          "format": "filepath",
+          "isRequired": false,
+          "isRepeated": true
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "REPODNA_ALLOWED_ROOTS",
+          "description": "Optional path-separated list of authorized workspace root directories (defaults to current working directory with fail-closed containment)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "REPODNA_MCP_TOOL_PROFILE",
+          "description": "Optional MCP tool profile filter",
+          "default": "full",
+          "choices": [
+            "full",
+            "minimal",
+            "architecture",
+            "code-intelligence"
+          ],
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,14 @@ All notable changes to **RepoDNA** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-01
+
+### MCP Registry & Distribution Compatibility (Python `repodna-engine`)
+- **Official MCP Registry Preparation (`server.json`)**: Added root `server.json` conforming to official MCP Registry schema `2025-12-11/server.schema.json` for namespace `io.github.cihanak1/repodna`, documenting `stdio` transport, `uvx` launch arguments, optional `--allowed-root` / `REPODNA_ALLOWED_ROOTS` fail-closed root configuration, and `REPODNA_MCP_TOOL_PROFILE`. *(Publication to the official MCP Registry occurs after the `v1.0.2` PyPI release.)*
+- **PyPI Package Ownership Marker (`README.md`)**: Added the required `<!-- mcp-name: io.github.cihanak1/repodna -->` ownership marker to `README.md` so it is embedded in built Wheel `METADATA` and SDist `PKG-INFO` long descriptions for official MCP Registry verification.
+- **Backwards-Compatible CLI Alias & Direct `uvx` Support (`pyproject.toml`)**: Preserved `repodna = "repodna.cli.main:main"` and added `repodna-engine = "repodna.cli.main:main"` so MCP clients can invoke `uvx repodna-engine==1.0.2 mcp` directly without `--from` workarounds.
+- **Distribution Versioning**: Bumped Python distribution (`repodna-engine`) to `1.0.2`; VS Code Marketplace extension (`Cihanak1.repodna-vscode`) remains at `v1.0.1` with full compatibility.
+
 ## [1.0.1] - 2026-11-30
 
 ### Security & Reliability Closure (`SEC-01` – `SEC-15`, `COR-01` – `COR-04`)
