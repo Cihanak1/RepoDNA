@@ -656,7 +656,11 @@
       const label = pauseBtn.querySelector("[data-pause-label]");
       const iconPause = pauseBtn.querySelector("[data-icon-pause]");
       const iconPlay = pauseBtn.querySelector("[data-icon-play]");
-      if (label) label.textContent = running ? "Pause" : "Resume";
+      if (label) {
+        label.textContent = running
+          ? (pauseBtn.dataset.labelPause || "Pause")
+          : (pauseBtn.dataset.labelResume || "Resume");
+      }
       if (iconPause) iconPause.hidden = !running;
       if (iconPlay) iconPlay.hidden = running;
     }
@@ -802,6 +806,7 @@
     return {
       renderFrame,
       resetView,
+      refreshLabels: updatePauseButton,
       resetPerfStats: () => {
         frameRingCount = 0;
         frameRingCursor = 0;
