@@ -48,11 +48,11 @@ def test_python_distribution_version_consistency() -> None:
     assert server_json["version"] == pkg_version
     assert server_json["packages"][0]["version"] == pkg_version
 
-    # VS Code extension stays independently versioned at 1.0.1 for this Python-only patch
+    # VS Code extension is independently versioned (1.0.2 compatibility hotfix)
     vscode_pkg = json.loads(
         (REPO_ROOT / "extensions" / "vscode" / "package.json").read_text(encoding="utf-8")
     )
-    assert vscode_pkg["version"] == "1.0.1"
+    assert vscode_pkg["version"] == "1.0.2"
 
 
 def test_server_json_mcp_registry_metadata_and_launch_config() -> None:
