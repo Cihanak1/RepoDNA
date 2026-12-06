@@ -262,4 +262,154 @@ describe('VS Code Extension — Multi-Repository & Host Lifecycle Verification',
       await new Promise<void>((resolve) => fakeServer.close(() => resolve()));
     }
   });
+
+  it('calls POST /api/scan with exact payload, parses analysis_id, fetches findings, and rejects 404/500/malformed/incomplete responses', async () => {
+    const http = await import('node:http');
+    const { BackendManager } = await import('../backend');
+
+    let scanMode: 'ok' | '404' | '500' | 'malformed' | 'missing_id' = 'ok';
+    const seenRequests: Array<{ method: string; url: string; body?: string }> = [];
+
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        seenRequests.push({ method: req.method ?? '', url: req.url ?? '', body });
+
+        if (req.url?.startsWith('/api/ecosystem/handshake')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              service: 'repodna-backend',
+              product_version: '1.0.2',
+              protocol_version: '1.0',
+              min_protocol_version: '1.0',
+              compatible: true,
+              compatibility_message: 'Compatible',
+              read_only: true,
+              local_first: true,
+              zero_execution: true,
+              mcp_tool_count: 47,
+              capabilities: {},
+            })
+          );
+          return;
+        }
+        if (req.url === '/api/scan' && req.method === 'POST') {
+          if (scanMode === '404') {
+            res.writeHead(404, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ detail: 'Not Found' }));
+            return;
+          }
+          if (scanMode === '500') {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ detail: 'Internal Server Error' }));
+            return;
+          }
+          if (scanMode === 'malformed') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end('{not-valid-json');
+            return;
+          }
+          if (scanMode === 'missing_id') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ repo_name: 'demo', files: [] }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              analysis_id: 'an_scan_verified_102',
+              repo_name: 'demo-repo',
+              total_files: 3,
+              total_lines_code: 42,
+              files: [],
+              edges: [],
+              cycles: [],
+              health_report: {
+                overall_score: 92.5,
+                grade: 'A',
+                status: 'evaluated',
+                confidence: 'high',
+                rules: [],
+              },
+            })
+          );
+          return;
+        }
+        if (req.url === '/api/analyses/an_scan_verified_102/findings?limit=200' && req.method === 'GET') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  finding_id: 'f1',
+                  rule_id: 'QUAL-001',
+                  severity: 'warning',
+                  title: 'High complexity',
+                  file_path: 'app.py',
+                  line_start: 1,
+                  line_end: 5,
+                  message: 'Complexity threshold exceeded',
+                },
+              ],
+            })
+          );
+          return;
+        }
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ detail: 'Not Found' }));
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const manager = new BackendManager(() => {});
+
+    try {
+      await manager.ensureConnected({
+        configuredBackendUrl: `http://127.0.0.1:${port}`,
+        pythonPath: 'python',
+        autoStartBackend: false,
+        isWorkspaceTrusted: true,
+      });
+
+      // 1. Happy path: POST /api/scan + exact payload + analysis_id + findings
+      const okRes = await manager.executeWorkspaceScan('/tmp/demo-repo', true);
+      expect(okRes.analysis.analysis_id).toBe('an_scan_verified_102');
+      expect(okRes.qualityFindings).toHaveLength(1);
+      expect(okRes.qualityFreshness).toBe('fresh');
+
+      const scanCall = seenRequests.find((r) => r.url === '/api/scan');
+      expect(scanCall?.method).toBe('POST');
+      expect(JSON.parse(scanCall?.body ?? '{}')).toEqual({
+        source_type: 'local',
+        target: '/tmp/demo-repo',
+        use_cache: true,
+      });
+      // Ensure legacy broken /api/analyze endpoint is never called
+      expect(seenRequests.some((r) => r.url.includes('/api/analyze'))).toBe(false);
+
+      // 2. HTTP 404 error
+      scanMode = '404';
+      await expect(manager.executeWorkspaceScan('/tmp/demo-repo')).rejects.toThrow(/HTTP 404/);
+
+      // 3. HTTP 500 error
+      scanMode = '500';
+      await expect(manager.executeWorkspaceScan('/tmp/demo-repo')).rejects.toThrow(/HTTP 500/);
+
+      // 4. Malformed JSON response
+      scanMode = 'malformed';
+      await expect(manager.executeWorkspaceScan('/tmp/demo-repo')).rejects.toThrow(/not valid JSON/i);
+
+      // 5. Incomplete response missing analysis_id
+      scanMode = 'missing_id';
+      await expect(manager.executeWorkspaceScan('/tmp/demo-repo')).rejects.toThrow(/missing a valid analysis_id/i);
+    } finally {
+      manager.dispose();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
