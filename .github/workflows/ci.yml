@@ -247,6 +247,13 @@ jobs:
               if forbidden:
                   raise SystemExit(f"VSIX contains forbidden dev/test entries: {forbidden}")
 
+              compiled_ext = zf.read("extension/dist/extension.js").decode("utf-8")
+              compiled_backend = zf.read("extension/dist/backend.js").decode("utf-8")
+              if "/api/analyze" in compiled_ext or "/api/analyze" in compiled_backend:
+                  raise SystemExit("VSIX contains legacy broken /api/analyze endpoint!")
+              if "/api/scan" not in compiled_backend:
+                  raise SystemExit("VSIX missing required /api/scan analysis endpoint!")
+
               manifest_xml = zf.read("extension.vsixmanifest").decode("utf-8")
               root = ET.fromstring(manifest_xml)
               ns = {"v": "http://schemas.microsoft.com/developer/vsx-schema/2011"}

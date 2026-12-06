@@ -2,7 +2,7 @@
   "name": "repodna-vscode",
   "displayName": "RepoDNA",
   "description": "Local-first repository architecture, deep code quality, live monitoring, and AI agent context intelligence.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "Cihanak1",
   "icon": "media/icon.png",
   "galleryBanner": {

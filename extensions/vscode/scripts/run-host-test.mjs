@@ -69,13 +69,6 @@ const port = await getFreePort();
 const backendUrl = `http://127.0.0.1:${port}`;
 const pythonBin = resolvePythonBin();
 
-console.log(`[repodna-host-test] Starting live RepoDNA backend on ${backendUrl}...`);
-const backendProc = spawn(
-  pythonBin,
-  ['-m', 'uvicorn', 'repodna.api.app:app', '--host', '127.0.0.1', '--port', String(port)],
-  { cwd: repoRoot, stdio: 'ignore', shell: false }
-);
-
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'repodna-vscode-host-'));
 const userDataDir = path.join(tmpBase, 'user-data');
 const userSettingsDir = path.join(userDataDir, 'User');
@@ -86,6 +79,18 @@ fs.mkdirSync(userSettingsDir, { recursive: true });
 fs.mkdirSync(extensionsDir, { recursive: true });
 fs.mkdirSync(workspaceDir, { recursive: true });
 fs.writeFileSync(path.join(workspaceDir, 'app.py'), 'def hello() -> str:\n    return "ok"\n', 'utf8');
+
+console.log(`[repodna-host-test] Starting live RepoDNA backend on ${backendUrl}...`);
+const backendProc = spawn(
+  pythonBin,
+  ['-m', 'uvicorn', 'repodna.api.app:app', '--host', '127.0.0.1', '--port', String(port)],
+  {
+    cwd: repoRoot,
+    env: { ...process.env, REPODNA_ALLOWED_ROOTS: workspaceDir },
+    stdio: 'ignore',
+    shell: false,
+  }
+);
 fs.writeFileSync(
   path.join(userSettingsDir, 'settings.json'),
   JSON.stringify({

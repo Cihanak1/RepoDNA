@@ -3,7 +3,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
-import { CLIENT_PROTOCOL_VERSION, EcosystemHandshake } from './types';
+import { AnalysisResultDTO, CLIENT_PROTOCOL_VERSION, EcosystemHandshake, QualityFindingDTO } from './types';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
@@ -291,6 +291,72 @@ export class BackendManager {
     this.activeUrl = null;
     this.activeHandshake = null;
     this.sessionToken = null;
+  }
+
+  /**
+   * Executes a local static repository scan against POST /api/scan and retrieves
+   * paginated quality findings when available. Validates response structure and
+   * non-empty analysis_id to prevent silent or malformed analysis state.
+   */
+  public async executeWorkspaceScan(
+    workspacePath: string,
+    useCache = true
+  ): Promise<{
+    analysis: AnalysisResultDTO;
+    qualityFindings: QualityFindingDTO[];
+    qualityFreshness: 'fresh' | 'unavailable';
+  }> {
+    if (!this.activeUrl) {
+      throw new Error('RepoDNA backend is not connected.');
+    }
+    const scanResp = await this.authorizedFetch(`${this.activeUrl}/api/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source_type: 'local',
+        target: workspacePath,
+        use_cache: useCache,
+      }),
+    });
+    if (!scanResp.ok) {
+      throw new Error(`Analyze request failed (HTTP ${scanResp.status})`);
+    }
+    let rawAnalysis: unknown;
+    try {
+      rawAnalysis = await scanResp.json();
+    } catch {
+      throw new Error('Analyze response was not valid JSON.');
+    }
+    const analysis = rawAnalysis as Partial<AnalysisResultDTO> | null;
+    if (
+      !analysis ||
+      typeof analysis !== 'object' ||
+      typeof analysis.analysis_id !== 'string' ||
+      analysis.analysis_id.trim().length === 0
+    ) {
+      throw new Error('Analyze response missing a valid analysis_id.');
+    }
+
+    let qualityFindings: QualityFindingDTO[] = [];
+    let qualityFreshness: 'fresh' | 'unavailable' = 'unavailable';
+    const qResp = await this.authorizedFetch(
+      `${this.activeUrl}/api/analyses/${encodeURIComponent(analysis.analysis_id)}/findings?limit=200`
+    );
+    if (qResp.ok) {
+      try {
+        const qData = (await qResp.json()) as { items?: QualityFindingDTO[] };
+        qualityFindings = Array.isArray(qData.items) ? qData.items : [];
+        qualityFreshness = 'fresh';
+      } catch {
+        qualityFindings = [];
+      }
+    }
+
+    return {
+      analysis: analysis as AnalysisResultDTO,
+      qualityFindings,
+      qualityFreshness,
+    };
   }
 
   /**

@@ -3,8 +3,6 @@ import { BackendManager } from './backend';
 import { RepoDNADiagnosticsManager, resolveSafeWorkspacePath } from './diagnostics';
 import {
   AgentContextPackDTO,
-  AnalysisResultDTO,
-  QualityFindingDTO,
   WorkspaceState,
 } from './types';
 import { RepoDNAViewsController } from './views';
@@ -48,7 +46,19 @@ function getOrCreateState(folder: vscode.WorkspaceFolder): WorkspaceState {
   return st;
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): {
+  getActiveWorkspaceState: () => {
+    folderPath: string;
+    analysisId: string | null;
+    hasAnalysis: boolean;
+    findingsCount: number;
+    qualityFreshness: string;
+    liveSessionId: string | null;
+    liveFreshness: string;
+    hasContextPack: boolean;
+    lastError: string | null;
+  } | null;
+} {
   const output = vscode.window.createOutputChannel('RepoDNA');
   context.subscriptions.push(output);
 
@@ -98,17 +108,23 @@ export function activate(context: vscode.ExtensionContext): void {
     });
   };
 
-  const runAnalysis = async () => {
+  const runAnalysis = async (): Promise<{
+    ok: boolean;
+    analysisId: string | null;
+    findingsCount: number;
+    stale?: boolean;
+    error?: string;
+  }> => {
     const folder = resolveActiveWorkspaceFolder();
     if (!folder) {
       void vscode.window.showWarningMessage('RepoDNA: Open a local workspace folder first.');
-      return;
+      return { ok: false, analysisId: null, findingsCount: 0, error: 'No local workspace folder open.' };
     }
     const state = getOrCreateState(folder);
     state.generation += 1;
     const myGen = state.generation;
 
-    await vscode.window.withProgress(
+    return vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
         title: `RepoDNA: Analyzing ${folder.name}...`,
@@ -117,36 +133,22 @@ export function activate(context: vscode.ExtensionContext): void {
       async () => {
         try {
           views.setStatusBar('$(sync~spin) RepoDNA: Analyzing...', 'Running static repository analysis');
-          const { url } = await ensureBackend(folder);
-          const scanResp = await backendManager!.authorizedFetch(`${url}/api/analyze`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              source_type: 'local',
-              target: folder.uri.fsPath,
-              use_cache: true,
-            }),
-          });
-          if (!scanResp.ok) {
-            throw new Error(`Analyze request failed (HTTP ${scanResp.status})`);
-          }
-          const analysis = (await scanResp.json()) as AnalysisResultDTO;
+          await ensureBackend(folder);
+          const { analysis, qualityFindings, qualityFreshness } =
+            await backendManager!.executeWorkspaceScan(folder.uri.fsPath, true);
           if (myGen < state.generation) {
-            return; // Stale job guard
+            return {
+              ok: false,
+              analysisId: state.analysisId,
+              findingsCount: state.qualityFindings.length,
+              stale: true,
+            }; // Stale job guard
           }
           state.analysisId = analysis.analysis_id;
           state.analysis = analysis;
           state.lastError = null;
-
-          // Fetch paginated quality findings
-          const qResp = await backendManager!.authorizedFetch(
-            `${url}/api/analyses/${encodeURIComponent(analysis.analysis_id)}/findings?limit=200`
-          );
-          if (qResp.ok) {
-            const qData = (await qResp.json()) as { items?: QualityFindingDTO[] };
-            state.qualityFindings = qData.items ?? [];
-            state.qualityFreshness = 'fresh';
-          }
+          state.qualityFindings = qualityFindings;
+          state.qualityFreshness = qualityFreshness;
 
           diagnosticsManager?.publishFindings(
             folder.uri.fsPath,
@@ -155,10 +157,22 @@ export function activate(context: vscode.ExtensionContext): void {
             state.qualityFindings
           );
           views.refreshFromState(state, vscode.workspace.isTrusted);
+          return {
+            ok: true,
+            analysisId: state.analysisId,
+            findingsCount: state.qualityFindings.length,
+          };
         } catch (err) {
-          state.lastError = err instanceof Error ? err.message : String(err);
+          const message = err instanceof Error ? err.message : String(err);
+          state.lastError = message;
           views.refreshFromState(state, vscode.workspace.isTrusted);
-          void vscode.window.showErrorMessage(`RepoDNA: ${state.lastError}`);
+          void vscode.window.showErrorMessage(`RepoDNA: ${message}`);
+          return {
+            ok: false,
+            analysisId: state.analysisId,
+            findingsCount: state.qualityFindings.length,
+            error: message,
+          };
         }
       }
     );
@@ -181,23 +195,29 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('repodna.refreshAnalysis', runAnalysis),
     vscode.commands.registerCommand('repodna.openArchitecture', async () => {
       const folder = resolveActiveWorkspaceFolder();
-      if (!folder) return;
+      if (!folder) return { ok: false, error: 'No workspace folder open.' };
       const st = getOrCreateState(folder);
       if (!st.analysis) {
-        await runAnalysis();
+        const res = await runAnalysis();
+        if (!res.ok) return { ok: false, error: res.error };
       }
       if (st.analysis) {
         openArchitectureWebview(vscode, context.extensionUri, st.analysis, (fp) =>
           openSafeFile(folder, fp)
         );
+        return { ok: true, analysisId: st.analysisId };
       }
+      return { ok: false, error: st.lastError ?? 'No analysis available.' };
     }),
     vscode.commands.registerCommand('repodna.showQualityFindings', async () => {
       await vscode.commands.executeCommand('workbench.actions.view.problems');
+      const folder = resolveActiveWorkspaceFolder();
+      const st = folder ? getOrCreateState(folder) : null;
+      return { ok: true, findingsCount: st?.qualityFindings.length ?? 0 };
     }),
     vscode.commands.registerCommand('repodna.startLiveMonitoring', async () => {
       const folder = resolveActiveWorkspaceFolder();
-      if (!folder) return;
+      if (!folder) return { ok: false, error: 'No workspace folder open.' };
       const st = getOrCreateState(folder);
       try {
         const { url } = await ensureBackend(folder);
@@ -212,46 +232,72 @@ export function activate(context: vscode.ExtensionContext): void {
         st.liveSessionOwnedByExtension = true;
         st.liveFreshness = data.freshness ?? 'watching';
         views.refreshFromState(st, vscode.workspace.isTrusted);
+        return { ok: true, status: resp.status, sessionId: st.liveSessionId, freshness: st.liveFreshness };
       } catch (err) {
-        void vscode.window.showErrorMessage(`RepoDNA Live: ${err instanceof Error ? err.message : String(err)}`);
+        const msg = err instanceof Error ? err.message : String(err);
+        void vscode.window.showErrorMessage(`RepoDNA Live: ${msg}`);
+        return { ok: false, error: msg };
       }
     }),
     vscode.commands.registerCommand('repodna.pauseLiveMonitoring', async () => {
       const folder = resolveActiveWorkspaceFolder();
-      if (!folder) return;
+      if (!folder) return { ok: false, error: 'No workspace folder open.' };
       const st = getOrCreateState(folder);
-      if (!st.liveSessionId || !backendManager?.url) return;
-      await backendManager.authorizedFetch(`${backendManager.url}/api/live/sessions/${encodeURIComponent(st.liveSessionId)}/pause`, {
-        method: 'POST',
-      });
+      if (!st.liveSessionId || !backendManager?.url) {
+        return { ok: false, error: 'No active live monitoring session.' };
+      }
+      const resp = await backendManager.authorizedFetch(
+        `${backendManager.url}/api/live/sessions/${encodeURIComponent(st.liveSessionId)}/pause`,
+        { method: 'POST' }
+      );
+      if (!resp.ok) {
+        return { ok: false, status: resp.status, error: `Live pause failed (HTTP ${resp.status})` };
+      }
       st.liveFreshness = 'paused';
       views.refreshFromState(st, vscode.workspace.isTrusted);
+      return { ok: true, status: resp.status, sessionId: st.liveSessionId, freshness: st.liveFreshness };
     }),
     vscode.commands.registerCommand('repodna.stopLiveMonitoring', async () => {
       const folder = resolveActiveWorkspaceFolder();
-      if (!folder) return;
+      if (!folder) return { ok: false, error: 'No workspace folder open.' };
       const st = getOrCreateState(folder);
-      if (!st.liveSessionId || !backendManager?.url || !st.liveSessionOwnedByExtension) return;
-      await backendManager.authorizedFetch(`${backendManager.url}/api/live/sessions/${encodeURIComponent(st.liveSessionId)}`, {
-        method: 'DELETE',
-      });
+      if (!st.liveSessionId || !backendManager?.url || !st.liveSessionOwnedByExtension) {
+        return { ok: false, error: 'No extension-owned live monitoring session.' };
+      }
+      const sessionId = st.liveSessionId;
+      const resp = await backendManager.authorizedFetch(
+        `${backendManager.url}/api/live/sessions/${encodeURIComponent(sessionId)}`,
+        { method: 'DELETE' }
+      );
+      if (!resp.ok) {
+        return { ok: false, status: resp.status, error: `Live stop failed (HTTP ${resp.status})` };
+      }
       st.liveSessionId = null;
       st.liveSessionOwnedByExtension = false;
       st.liveFreshness = 'stopped';
       views.refreshFromState(st, vscode.workspace.isTrusted);
+      return { ok: true, status: resp.status, sessionId, freshness: st.liveFreshness };
     }),
-    vscode.commands.registerCommand('repodna.generateTaskContext', async () => {
+    vscode.commands.registerCommand('repodna.generateTaskContext', async (taskOverride?: string) => {
       const folder = resolveActiveWorkspaceFolder();
-      if (!folder) return;
+      if (!folder) return { ok: false, error: 'No workspace folder open.' };
       const st = getOrCreateState(folder);
-      if (!st.analysisId) await runAnalysis();
-      if (!st.analysisId || !backendManager?.url) return;
+      if (!st.analysisId) {
+        const res = await runAnalysis();
+        if (!res.ok) return { ok: false, error: res.error };
+      }
+      if (!st.analysisId || !backendManager?.url) {
+        return { ok: false, error: st.lastError ?? 'No analysis available.' };
+      }
 
-      const task = await vscode.window.showInputBox({
-        prompt: 'RepoDNA: Enter engineering task description (EN / TR)',
-        placeHolder: 'e.g. Investigate cache eviction or find authentication handler',
-      });
-      if (!task) return;
+      const task =
+        typeof taskOverride === 'string' && taskOverride.trim().length > 0
+          ? taskOverride.trim()
+          : await vscode.window.showInputBox({
+              prompt: 'RepoDNA: Enter engineering task description (EN / TR)',
+              placeHolder: 'e.g. Investigate cache eviction or find authentication handler',
+            });
+      if (!task) return { ok: false, cancelled: true };
 
       const cfg = vscode.workspace.getConfiguration('repodna', folder.uri);
       const budget = cfg.get<number>('defaultTokenBudget', 2048);
@@ -265,7 +311,7 @@ export function activate(context: vscode.ExtensionContext): void {
       );
       if (!resp.ok) {
         void vscode.window.showErrorMessage(`RepoDNA Context failed (HTTP ${resp.status})`);
-        return;
+        return { ok: false, status: resp.status, error: `RepoDNA Context failed (HTTP ${resp.status})` };
       }
       const pack = (await resp.json()) as AgentContextPackDTO;
       st.lastContextPack = pack;
@@ -274,36 +320,65 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage(
         `RepoDNA: Context pack copied (${pack.budget.counted_tokens}/${pack.budget.requested_budget} ${pack.budget.exact_or_estimated} tokens).`
       );
+      return {
+        ok: true,
+        status: resp.status,
+        countedTokens: pack.budget.counted_tokens,
+        requestedBudget: pack.budget.requested_budget,
+      };
     }),
-    vscode.commands.registerCommand('repodna.inspectChangeImpact', async () => {
+    vscode.commands.registerCommand('repodna.inspectChangeImpact', async (intendedFilesOverride?: string[]) => {
       const folder = resolveActiveWorkspaceFolder();
-      if (!folder) return;
+      if (!folder) return { ok: false, error: 'No workspace folder open.' };
       const st = getOrCreateState(folder);
-      if (!st.analysisId) await runAnalysis();
-      if (!st.analysisId || !backendManager?.url) return;
+      if (!st.analysisId) {
+        const res = await runAnalysis();
+        if (!res.ok) return { ok: false, error: res.error };
+      }
+      if (!st.analysisId || !backendManager?.url) {
+        return { ok: false, error: st.lastError ?? 'No analysis available.' };
+      }
       const activeFile = vscode.window.activeTextEditor?.document.uri.fsPath;
       const rel = activeFile ? vscode.workspace.asRelativePath(activeFile, false) : '';
+      const intendedFiles =
+        Array.isArray(intendedFilesOverride) && intendedFilesOverride.length > 0
+          ? intendedFilesOverride
+          : rel
+            ? [rel]
+            : [];
       const resp = await backendManager.authorizedFetch(
         `${backendManager.url}/api/analyses/${encodeURIComponent(st.analysisId)}/agent/preflight`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ intended_files: rel ? [rel] : [] }),
+          body: JSON.stringify({ intended_files: intendedFiles }),
         }
       );
-      if (resp.ok) {
-        const plan = (await resp.json()) as { directly_affected_modules?: string[]; hypothetical_risks?: unknown[] };
-        void vscode.window.showInformationMessage(
-          `RepoDNA Preflight: ${(plan.directly_affected_modules ?? []).length} direct dependents, ${(plan.hypothetical_risks ?? []).length} hypothetical risks.`
-        );
+      if (!resp.ok) {
+        return { ok: false, status: resp.status, error: `Preflight failed (HTTP ${resp.status})` };
       }
+      const plan = (await resp.json()) as { directly_affected_modules?: string[]; hypothetical_risks?: unknown[] };
+      void vscode.window.showInformationMessage(
+        `RepoDNA Preflight: ${(plan.directly_affected_modules ?? []).length} direct dependents, ${(plan.hypothetical_risks ?? []).length} hypothetical risks.`
+      );
+      return {
+        ok: true,
+        status: resp.status,
+        directDependents: (plan.directly_affected_modules ?? []).length,
+        hypotheticalRisks: (plan.hypothetical_risks ?? []).length,
+      };
     }),
     vscode.commands.registerCommand('repodna.verifyChanges', async () => {
       const folder = resolveActiveWorkspaceFolder();
-      if (!folder) return;
+      if (!folder) return { ok: false, error: 'No workspace folder open.' };
       const st = getOrCreateState(folder);
-      if (!st.analysisId) await runAnalysis();
-      if (!st.analysisId || !backendManager?.url) return;
+      if (!st.analysisId) {
+        const res = await runAnalysis();
+        if (!res.ok) return { ok: false, error: res.error };
+      }
+      if (!st.analysisId || !backendManager?.url) {
+        return { ok: false, error: st.lastError ?? 'No analysis available.' };
+      }
       const resp = await backendManager.authorizedFetch(
         `${backendManager.url}/api/analyses/${encodeURIComponent(st.analysisId)}/agent/postflight`,
         {
@@ -312,22 +387,27 @@ export function activate(context: vscode.ExtensionContext): void {
           body: JSON.stringify({}),
         }
       );
-      if (resp.ok) {
-        const res = (await resp.json()) as { verdict?: string };
-        void vscode.window.showInformationMessage(
-          `RepoDNA Static Postflight Verdict: ${res.verdict ?? 'INCONCLUSIVE'} (static checks only; run project tests separately).`
-        );
+      if (!resp.ok) {
+        return { ok: false, status: resp.status, error: `Postflight failed (HTTP ${resp.status})` };
       }
+      const res = (await resp.json()) as { verdict?: string };
+      void vscode.window.showInformationMessage(
+        `RepoDNA Static Postflight Verdict: ${res.verdict ?? 'INCONCLUSIVE'} (static checks only; run project tests separately).`
+      );
+      return { ok: true, status: resp.status, verdict: res.verdict ?? 'INCONCLUSIVE' };
     }),
-    vscode.commands.registerCommand('repodna.openWorkstation', async () => {
+    vscode.commands.registerCommand('repodna.openWorkstation', async (skipExternalOpen?: boolean) => {
       const folder = resolveActiveWorkspaceFolder();
-      if (!folder) return;
+      if (!folder) return { ok: false, error: 'No workspace folder open.' };
       const { url } = await ensureBackend(folder);
-      await vscode.env.openExternal(vscode.Uri.parse(url));
+      if (!skipExternalOpen) {
+        await vscode.env.openExternal(vscode.Uri.parse(url));
+      }
+      return { ok: true, url };
     }),
     vscode.commands.registerCommand('repodna.doctor', async () => {
       const folder = resolveActiveWorkspaceFolder();
-      if (!folder) return;
+      if (!folder) return { ok: false, error: 'No workspace folder open.' };
       try {
         const { url } = await ensureBackend(folder);
         const resp = await backendManager!.authorizedFetch(`${url}/api/ecosystem/doctor`);
@@ -335,12 +415,34 @@ export function activate(context: vscode.ExtensionContext): void {
         output.appendLine('=== RepoDNA Doctor ===');
         output.appendLine(text);
         output.show(true);
+        return { ok: resp.ok, status: resp.status };
       } catch (err) {
-        output.appendLine(`RepoDNA Doctor error: ${err instanceof Error ? err.message : String(err)}`);
+        const msg = err instanceof Error ? err.message : String(err);
+        output.appendLine(`RepoDNA Doctor error: ${msg}`);
         output.show(true);
+        return { ok: false, error: msg };
       }
     })
   );
+
+  return {
+    getActiveWorkspaceState: () => {
+      const folder = resolveActiveWorkspaceFolder();
+      if (!folder) return null;
+      const st = getOrCreateState(folder);
+      return {
+        folderPath: st.folderPath,
+        analysisId: st.analysisId,
+        hasAnalysis: Boolean(st.analysis),
+        findingsCount: st.qualityFindings.length,
+        qualityFreshness: st.qualityFreshness,
+        liveSessionId: st.liveSessionId,
+        liveFreshness: st.liveFreshness,
+        hasContextPack: Boolean(st.lastContextPack),
+        lastError: st.lastError,
+      };
+    },
+  };
 }
 
 export function deactivate(): void {
